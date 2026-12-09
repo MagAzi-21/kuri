@@ -1,29 +1,23 @@
 <!DOCTYPE html>
-<html lang="en" class="dark">
+<html lang="en" class="dark scroll-smooth">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#000000" />
-  <title>Kuri Creatives and Events — Telegram Mini App</title>
+  <title>Kuri Creatives &amp; Events — Engineering Ethiopia's Next Wave</title>
 
   <link rel="icon" type="image/png" href="assets/favicon.png" />
-
-  <!-- Telegram WebApp SDK -->
-  <script src="https://telegram.org/js/telegram-web-app.js"></script>
 
   <!-- Google Fonts: Plus Jakarta Sans & JetBrains Mono -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 
-  <!-- Tailwind CSS -->
+  <!-- Tailwind CSS CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
 
   <!-- Lucide Icons -->
   <script src="https://unpkg.com/lucide@latest"></script>
-
-  <!-- QRCode.js -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 
   <script>
     tailwind.config = {
@@ -36,12 +30,13 @@
           },
           colors: {
             kuri: {
-              black: '#000000',
+              bg: '#000000',
               surface: '#111113',
               card: '#18181B',
               border: '#27272A',
-              red: '#C80000',
-              redHover: '#E10600',
+              red: '#D20000',
+              crimson: '#C80000',
+              bright: '#E10600',
               muted: '#A1A1AA',
             },
           },
@@ -52,100 +47,332 @@
 
   <link rel="stylesheet" href="css/styles.css" />
 </head>
-<body>
+<body class="bg-black text-white font-sans antialiased selection:bg-[#C80000] selection:text-white">
 
-  <!-- Telegram Mini App Shell -->
-  <div class="tma-shell" id="tmaShell">
+  <!-- Sticky Top Bar -->
+  <header class="sticky top-0 z-40 bg-black/95 backdrop-blur-md border-b border-zinc-900">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+      <a href="#top" class="flex items-center gap-2.5 shrink-0">
+        <svg width="132" height="32" viewBox="0 0 264 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="Kuri Creatives and Events">
+          <path d="M8 14C8 10.6863 10.6863 8 14 8C16.4 8 18.55 9.42 19.48 11.63L26.5 28.2L44.2 10.2C45.7 8.7 47.7 7.8 49.8 7.8H56C59.3137 7.8 62 10.4863 62 13.8V24.5C62 27.8137 59.3137 30.5 56 30.5H36.8L58.9 43.2C60.8 44.3 62 46.3 62 48.5V52C62 55.3137 59.3137 58 56 58H48.5C46.3 58 44.2 56.9 43 55.1L27 32.5V52C27 55.3137 24.3137 58 21 58H14C10.6863 58 8 55.3137 8 52V14Z" fill="#D20000"/>
+          <text x="74" y="42" fill="#FFFFFF" font-family="'Plus Jakarta Sans', sans-serif" font-weight="800" font-size="37" letter-spacing="-1.5">kuri</text>
+          <text x="76" y="55" fill="#A1A1AA" font-family="'Plus Jakarta Sans', sans-serif" font-weight="600" font-size="8.2" letter-spacing="1.8">CREATIVES AND EVENTS</text>
+        </svg>
+      </a>
 
-    <!-- Native Telegram WebView Chrome Bar -->
-    <div class="bg-white dark:bg-[#0c0c0e] border-b border-zinc-200 dark:border-zinc-900 px-4 py-2.5 flex items-center justify-between select-none shrink-0 z-30 transition-colors">
-      <button id="tgTopLeftBtn" onclick="handleTopLeftAction()" class="flex items-center gap-1.5 text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition px-1.5 py-1 rounded-lg active:scale-95">
-        <i data-lucide="x" id="tgTopLeftIcon" class="w-4 h-4"></i>
-        <span id="tgTopLeftLabel">Close</span>
-      </button>
-
-      <div class="text-center">
-        <div class="text-[13px] font-bold tracking-tight text-zinc-900 dark:text-white leading-tight">Kuri Creatives &amp; Events</div>
-        <div class="text-[10px] font-mono text-zinc-500 leading-tight" id="tgChromeSubtitle">bot • mini app</div>
-      </div>
-
-      <button onclick="showToast('Connected via Telegram WebApp SDK')" class="p-1.5 text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white rounded-lg transition active:scale-95" title="Mini App Info">
-        <i data-lucide="more-vertical" class="w-4 h-4"></i>
-      </button>
-    </div>
-
-    <!-- Kuri Brand Header -->
-    <header class="bg-white/95 dark:bg-black/95 backdrop-blur-md border-b border-zinc-200 dark:border-zinc-900 px-4 py-3 flex items-center justify-between shrink-0 z-20 transition-colors">
-      <!-- Kuri Creatives and Events Logo (Light / Dark) -->
-      <div class="flex items-center gap-2.5 cursor-pointer" onclick="switchTab('events')">
-        <img src="assets/darkmode-logo.png" alt="Kuri Creatives and Events" class="hidden dark:block h-16 w-auto object-contain -my-4" />
-        <img src="assets/main-logo.png" alt="Kuri Creatives and Events" class="block dark:hidden h-16 w-auto object-contain -my-4" />
-      </div>
+      <nav class="hidden md:flex items-center gap-7 text-xs font-semibold text-zinc-400">
+        <a href="#events" class="hover:text-white transition">Events</a>
+        <a href="#about" class="hover:text-white transition">About</a>
+        <a href="#ecosystem" class="hover:text-white transition">Ecosystem</a>
+      </nav>
 
       <div class="flex items-center gap-2">
-        <!-- Manual Light / Dark Mode Toggle -->
-        <button id="themeToggleBtn" onclick="toggleTheme()" aria-label="Toggle light or dark mode" title="Switch theme" class="w-8 h-8 rounded-full bg-zinc-100 dark:bg-zinc-900/90 hover:bg-zinc-200 dark:hover:bg-zinc-800 border border-zinc-200 dark:border-zinc-800 flex items-center justify-center text-zinc-700 dark:text-zinc-300 transition active:scale-95">
-          <i data-lucide="sun" id="themeToggleIcon" class="w-4 h-4"></i>
-        </button>
-
-        <!-- Logged-in Telegram User Pill -->
-        <button onclick="switchTab('profile')" class="flex items-center gap-2 bg-zinc-100 dark:bg-zinc-900/90 hover:bg-zinc-200 dark:hover:bg-zinc-800 border border-zinc-200 dark:border-zinc-800 pl-1.5 pr-2.5 py-1 rounded-full transition active:scale-95">
-          <div class="w-6 h-6 rounded-full bg-gradient-to-br from-[#C80000] to-zinc-800 flex items-center justify-center text-[11px] font-bold text-white border border-red-500/30 overflow-hidden" id="headerAvatar">
-            MA
-          </div>
-          <div class="text-left">
-            <div class="text-[11px] font-semibold text-zinc-900 dark:text-white leading-none" id="headerUserName">Mikiyas</div>
-            <div class="text-[9px] font-mono text-zinc-500 dark:text-zinc-400 leading-tight" id="headerUserHandle">@MagAzi_21</div>
-          </div>
-        </button>
-      </div>
-    </header>
-
-    <!-- Main Scrollable Viewport -->
-    <main id="mainViewport" class="flex-1 overflow-y-auto no-scrollbar pb-24 px-4 pt-4 space-y-5">
-      <!-- Dynamic Content Injected by JS -->
-    </main>
-
-    <!-- Toast Notification Banner -->
-    <div id="toastBanner" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 transition-all duration-200 max-w-[380px] w-[90%]">
-      <div class="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-zinc-900 dark:text-white px-4 py-3 rounded-xl shadow-2xl flex items-center gap-2.5 text-xs font-medium">
-        <span class="w-2 h-2 rounded-full bg-[#C80000] shrink-0"></span>
-        <span id="toastText">Notification</span>
+        <a href="admin.html" class="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-zinc-800 bg-zinc-900/90 hover:bg-zinc-800 text-xs font-semibold text-zinc-200 transition active:scale-95">
+          <i data-lucide="shield" class="w-3.5 h-3.5 text-[#E10600]"></i>
+          <span>Organizer Sign In</span>
+        </a>
+        <a href="app.html" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#C80000] hover:bg-[#E10600] text-xs font-bold text-white transition shadow-md shadow-red-950/50 active:scale-95">
+          <i data-lucide="smartphone" class="w-3.5 h-3.5"></i>
+          <span>Applicant App</span>
+        </a>
       </div>
     </div>
+  </header>
 
-    <!-- Fixed Bottom Navigation Bar -->
-    <nav id="bottomNav" class="bg-white/95 dark:bg-[#09090b]/95 backdrop-blur-lg border-t border-zinc-200 dark:border-zinc-900 px-2 py-2 grid grid-cols-4 gap-1 shrink-0 z-30 transition-colors">
-      <button onclick="switchTab('events')" data-tab="events" class="nav-btn flex flex-col items-center justify-center py-1.5 rounded-xl transition active:scale-95 text-[#C80000]">
-        <i data-lucide="calendar" class="w-5 h-5 mb-1"></i>
-        <span class="text-[10px] font-semibold tracking-wide">Events</span>
-      </button>
+  <main id="top" class="bg-black">
+    <!-- Hero Section -->
+    <section class="relative overflow-hidden border-b border-zinc-900">
+      <div class="absolute -right-8 -top-8 w-80 h-80 bg-[#C80000]/15 rounded-full blur-2xl pointer-events-none"></div>
+      <div class="absolute left-1/4 -bottom-16 w-72 h-72 bg-[#C80000]/10 rounded-full blur-2xl pointer-events-none"></div>
 
-      <button onclick="switchTab('runs')" data-tab="runs" class="nav-btn flex flex-col items-center justify-center py-1.5 rounded-xl transition active:scale-95 text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-300">
-        <i data-lucide="terminal" class="w-5 h-5 mb-1"></i>
-        <span class="text-[10px] font-semibold tracking-wide">Runs</span>
-      </button>
+      <div class="max-w-6xl mx-auto px-4 sm:px-6 py-16 sm:py-24 relative z-10">
+        <div class="max-w-3xl space-y-6">
+          <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#111113] border border-[#27272A] text-[10px] font-mono uppercase tracking-wider text-zinc-300">
+            <span class="w-2 h-2 rounded-full bg-[#E10600]"></span>
+            <span>KURI CREATIVES &amp; EVENTS • ETHIOPIA</span>
+          </div>
 
-      <button onclick="switchTab('passes')" data-tab="passes" class="nav-btn relative flex flex-col items-center justify-center py-1.5 rounded-xl transition active:scale-95 text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-300">
-        <div class="relative">
-          <i data-lucide="qr-code" class="w-5 h-5 mb-1"></i>
-          <span id="passBadgeCount" class="absolute -top-1 -right-2 bg-[#C80000] text-white font-mono text-[9px] font-bold px-1.5 rounded-full leading-4">1</span>
+          <h1 class="text-3xl sm:text-5xl font-extrabold tracking-tight leading-[1.1] text-white">
+            Engineering Ethiopia&rsquo;s Next Wave of
+            <span class="text-[#E10600]">Tech Events, Hackathons &amp; Creative Runs</span>
+          </h1>
+
+          <p class="text-sm sm:text-base text-zinc-400 leading-relaxed max-w-2xl">
+            From university cloud labs in Jimma to 48-hour product sprints in Addis Ababa, Kuri Creatives &amp; Events designs high-signal builder gatherings with verified Telegram onboarding and QR check-in passes.
+          </p>
+
+          <div class="flex flex-wrap items-center gap-3 pt-2">
+            <a href="app.html" class="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#C80000] hover:bg-[#E10600] text-white text-xs sm:text-sm font-bold transition shadow-md shadow-red-950/50 active:scale-[0.98]">
+              <span>Open Applicant App</span>
+              <i data-lucide="arrow-right" class="w-4 h-4"></i>
+            </a>
+            <a href="https://t.me/KuriCreatives" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#18181B] hover:bg-zinc-800/80 border border-[#27272A] text-zinc-200 text-xs sm:text-sm font-semibold transition active:scale-[0.98]">
+              <i data-lucide="send" class="w-4 h-4 text-[#E10600]"></i>
+              <span>Join @KuriCreatives</span>
+            </a>
+          </div>
         </div>
-        <span class="text-[10px] font-semibold tracking-wide">My Pass</span>
-      </button>
+      </div>
+    </section>
 
-      <button onclick="switchTab('profile')" data-tab="profile" class="nav-btn flex flex-col items-center justify-center py-1.5 rounded-xl transition active:scale-95 text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-300">
-        <i data-lucide="user" class="w-5 h-5 mb-1"></i>
-        <span class="text-[10px] font-semibold tracking-wide">Profile</span>
-      </button>
-    </nav>
+    <!-- Live Events Section -->
+    <section id="events" class="max-w-6xl mx-auto px-4 sm:px-6 py-14 sm:py-20 space-y-8">
+      <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div>
+          <div class="text-[10px] font-mono uppercase tracking-wider text-[#E10600] mb-1">Live Cohorts &amp; Gatherings</div>
+          <h2 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">Open Calls for Applications</h2>
+        </div>
+        <a href="app.html" class="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-400 hover:text-white transition">
+          <span>Launch Mini App</span>
+          <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+        </a>
+      </div>
 
-  </div>
+      <!-- Dynamically Rendered by JS -->
+      <div id="landingEventsRoot" class="space-y-6"></div>
+    </section>
 
-  <!-- Modular App Scripts (compatible with file:// and http(s)://) -->
-  <script src="js/telegram.js"></script>
+    <!-- About Section -->
+    <section id="about" class="border-t border-zinc-900 bg-[#0c0c0e]">
+      <div class="max-w-6xl mx-auto px-4 sm:px-6 py-14 sm:py-20 grid md:grid-cols-3 gap-6">
+        <div class="bg-[#18181B] border border-[#27272A] rounded-2xl p-6 space-y-3">
+          <div class="w-10 h-10 rounded-xl bg-[#C80000]/15 border border-[#C80000]/30 flex items-center justify-center text-[#E10600]">
+            <i data-lucide="terminal" class="w-5 h-5"></i>
+          </div>
+          <h3 class="text-base font-extrabold tracking-tight text-white">Build Runs &amp; Hackathons</h3>
+          <p class="text-xs text-zinc-400 leading-relaxed">
+            Focused 48-hour engineering sprints where student and early-career squads ship working software with mentorship and cloud credits.
+          </p>
+        </div>
+
+        <div class="bg-[#18181B] border border-[#27272A] rounded-2xl p-6 space-y-3">
+          <div class="w-10 h-10 rounded-xl bg-[#C80000]/15 border border-[#C80000]/30 flex items-center justify-center text-[#E10600]">
+            <i data-lucide="shield-check" class="w-5 h-5"></i>
+          </div>
+          <h3 class="text-base font-extrabold tracking-tight text-white">Verified Telegram Onboarding</h3>
+          <p class="text-xs text-zinc-400 leading-relaxed">
+            Seamless Telegram Mini App registration with community verification, squad codes, and instant scannable door passes.
+          </p>
+        </div>
+
+        <div class="bg-[#18181B] border border-[#27272A] rounded-2xl p-6 space-y-3">
+          <div class="w-10 h-10 rounded-xl bg-[#C80000]/15 border border-[#C80000]/30 flex items-center justify-center text-[#E10600]">
+            <i data-lucide="sparkles" class="w-5 h-5"></i>
+          </div>
+          <h3 class="text-base font-extrabold tracking-tight text-white">Creative &amp; Design Labs</h3>
+          <p class="text-xs text-zinc-400 leading-relaxed">
+            Hands-on workshops bridging UI/UX systems, motion engineering, and production cloud architecture across Ethiopian campuses.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Collaborators Strip -->
+    <section id="ecosystem" class="border-t border-zinc-900">
+      <div class="max-w-6xl mx-auto px-4 sm:px-6 py-12 space-y-6">
+        <div class="text-center">
+          <div class="text-[10px] font-mono uppercase tracking-wider text-zinc-500">Ecosystem &amp; Collaborators</div>
+        </div>
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <div class="bg-[#18181B] border border-[#27272A] rounded-2xl px-4 py-3.5 flex items-center gap-2.5 text-xs font-semibold text-zinc-300">
+            <i data-lucide="cloud" class="w-4 h-4 text-[#E10600] shrink-0"></i>
+            <span>AWS Student Builder Group Jimma</span>
+          </div>
+          <div class="bg-[#18181B] border border-[#27272A] rounded-2xl px-4 py-3.5 flex items-center gap-2.5 text-xs font-semibold text-zinc-300">
+            <i data-lucide="cpu" class="w-4 h-4 text-[#E10600] shrink-0"></i>
+            <span>SPEC</span>
+          </div>
+          <div class="bg-[#18181B] border border-[#27272A] rounded-2xl px-4 py-3.5 flex items-center gap-2.5 text-xs font-semibold text-zinc-300">
+            <i data-lucide="graduation-cap" class="w-4 h-4 text-[#E10600] shrink-0"></i>
+            <span>Jimma Institute of Technology</span>
+          </div>
+          <div class="bg-[#18181B] border border-[#27272A] rounded-2xl px-4 py-3.5 flex items-center gap-2.5 text-xs font-semibold text-zinc-300">
+            <i data-lucide="layers" class="w-4 h-4 text-[#E10600] shrink-0"></i>
+            <span>Creative Hub</span>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Footer -->
+  <footer class="border-t border-zinc-900 bg-[#0c0c0e]">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 py-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-zinc-500">
+      <div class="flex items-center gap-2">
+        <span class="font-bold text-zinc-300">Kuri Creatives &amp; Events</span>
+        <span>•</span>
+        <span class="font-mono text-[10px] uppercase tracking-wider">kuri-beta</span>
+      </div>
+      <div class="flex items-center gap-5">
+        <a href="https://t.me/KuriCreatives" target="_blank" rel="noopener noreferrer" class="hover:text-white transition">@KuriCreatives</a>
+        <a href="app.html" class="hover:text-white transition">Applicant App</a>
+        <a href="admin.html" class="hover:text-zinc-300 transition font-mono">Organizer Portal</a>
+      </div>
+    </div>
+  </footer>
+
   <script src="js/data.js"></script>
-  <script src="js/ui.js"></script>
-  <script src="js/app.js"></script>
+  <script>
+    (() => {
+      const { getEvents, getEventApplicantCount } = window.KuriNewData;
+
+      function escapeHtml(value) {
+        return String(value ?? '')
+          .replaceAll('&', '&amp;')
+          .replaceAll('<', '&lt;')
+          .replaceAll('>', '&gt;')
+          .replaceAll('"', '&quot;')
+          .replaceAll("'", '&#39;');
+      }
+
+      function renderLandingEvents() {
+        const root = document.getElementById('landingEventsRoot');
+        if (!root) return;
+
+        const openEvents = getEvents()
+          .filter((ev) => ev.status === 'OPEN')
+          .sort((a, b) => new Date(a.dateISO || 0) - new Date(b.dateISO || 0));
+
+        if (openEvents.length === 0) {
+          root.innerHTML = `
+            <div class="bg-[#18181B] border border-[#27272A] rounded-3xl p-8 sm:p-12 text-center space-y-5">
+              <div class="w-12 h-12 rounded-2xl bg-zinc-900 border border-zinc-800 flex items-center justify-center mx-auto text-[#E10600]">
+                <i data-lucide="calendar-clock" class="w-6 h-6"></i>
+              </div>
+              <div class="max-w-md mx-auto space-y-2">
+                <h3 class="text-lg font-extrabold tracking-tight text-white">No Active Calls for Applications Right Now</h3>
+                <p class="text-xs sm:text-sm text-zinc-400 leading-relaxed">
+                  Follow <span class="text-white font-semibold">@KuriCreatives</span> on Telegram for the next cohort announcement.
+                </p>
+              </div>
+              <div>
+                <a href="https://t.me/KuriCreatives" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#C80000] hover:bg-[#E10600] text-white text-xs font-bold transition shadow-md shadow-red-950/50">
+                  <i data-lucide="send" class="w-3.5 h-3.5"></i>
+                  <span>Follow @KuriCreatives on Telegram</span>
+                </a>
+              </div>
+            </div>
+          `;
+          if (window.lucide) window.lucide.createIcons();
+          return;
+        }
+
+        const nearest = openEvents[0];
+        root.innerHTML = `
+          <!-- Featured Nearest Event Countdown -->
+          <div class="relative rounded-2xl bg-[#111113] border border-[#C80000]/40 p-6 sm:p-8 overflow-hidden shadow-lg">
+            <div class="absolute -right-8 -top-8 w-36 h-36 bg-[#C80000]/15 rounded-full blur-2xl pointer-events-none"></div>
+            <div class="grid md:grid-cols-2 gap-6 items-center relative z-10">
+              <div class="space-y-3">
+                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#C80000] text-white text-[10px] font-mono font-bold uppercase tracking-wider">
+                  <i data-lucide="zap" class="w-3 h-3"></i> Next Upcoming Event
+                </span>
+                <h3 class="text-xl sm:text-2xl font-extrabold tracking-tight text-white">${escapeHtml(nearest.title)}</h3>
+                <p class="text-xs sm:text-sm text-zinc-400 leading-relaxed">${escapeHtml(nearest.overview)}</p>
+                <div class="flex flex-wrap gap-4 text-xs text-zinc-300 pt-1">
+                  <span class="inline-flex items-center gap-1.5"><i data-lucide="calendar" class="w-3.5 h-3.5 text-[#C80000]"></i> ${escapeHtml(nearest.dateDisplay)}</span>
+                  <span class="inline-flex items-center gap-1.5"><i data-lucide="map-pin" class="w-3.5 h-3.5 text-zinc-500"></i> ${escapeHtml(nearest.venue)}</span>
+                </div>
+              </div>
+
+              <div class="bg-black/70 border border-zinc-800/90 rounded-xl p-4 space-y-4">
+                <div class="flex items-center justify-between text-[10px] font-mono text-zinc-400 uppercase tracking-wider">
+                  <span>Starts In</span>
+                  <span class="text-[#E10600]">EAT (UTC+3)</span>
+                </div>
+                <div class="grid grid-cols-4 gap-2 text-center font-mono">
+                  <div class="bg-zinc-900/90 border border-zinc-800 rounded-lg py-2">
+                    <div id="land-cd-days" class="text-lg font-bold text-white">00</div>
+                    <div class="text-[9px] text-zinc-500">DAYS</div>
+                  </div>
+                  <div class="bg-zinc-900/90 border border-zinc-800 rounded-lg py-2">
+                    <div id="land-cd-hours" class="text-lg font-bold text-white">00</div>
+                    <div class="text-[9px] text-zinc-500">HRS</div>
+                  </div>
+                  <div class="bg-zinc-900/90 border border-zinc-800 rounded-lg py-2">
+                    <div id="land-cd-mins" class="text-lg font-bold text-white">00</div>
+                    <div class="text-[9px] text-zinc-500">MIN</div>
+                  </div>
+                  <div class="bg-zinc-900/90 border border-zinc-800 rounded-lg py-2">
+                    <div id="land-cd-secs" class="text-lg font-bold text-[#E10600]">00</div>
+                    <div class="text-[9px] text-zinc-500">SEC</div>
+                  </div>
+                </div>
+                <a href="app.html?event=${encodeURIComponent(nearest.id)}" class="w-full py-3 rounded-xl bg-[#C80000] hover:bg-[#E10600] text-white text-xs font-bold flex items-center justify-center gap-2 transition shadow-md shadow-red-950/50">
+                  <span>Apply in Mini App</span>
+                  <i data-lucide="arrow-right" class="w-4 h-4"></i>
+                </a>
+              </div>
+            </div>
+          </div>
+
+          <!-- Responsive Event Grid -->
+          <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            ${openEvents
+              .map((ev) => {
+                const count = getEventApplicantCount(ev.id);
+                const cap = Number(ev.capacity) || 100;
+                const pct = Math.min(100, Math.round((count / cap) * 100));
+                return `
+                  <div class="bg-[#18181B] hover:bg-zinc-800/80 border border-[#27272A] rounded-2xl p-5 flex flex-col justify-between space-y-4 transition">
+                    <div class="space-y-3">
+                      <div class="flex items-center justify-between gap-2">
+                        <span class="px-2.5 py-0.5 rounded-md text-[10px] font-mono font-bold uppercase tracking-wider bg-[#C80000]/20 text-[#E10600] border border-[#C80000]/40">
+                          ${escapeHtml(ev.category)}
+                        </span>
+                        <span class="text-[11px] font-mono text-zinc-400">${escapeHtml(ev.city || '')}</span>
+                      </div>
+                      <h3 class="text-base font-extrabold tracking-tight text-white leading-snug">${escapeHtml(ev.title)}</h3>
+                      <div class="space-y-1.5 text-xs text-zinc-400">
+                        <div class="flex items-center gap-2"><i data-lucide="calendar-days" class="w-3.5 h-3.5 text-[#C80000] shrink-0"></i><span>${escapeHtml(ev.dateDisplay)}</span></div>
+                        <div class="flex items-center gap-2"><i data-lucide="map-pin" class="w-3.5 h-3.5 text-zinc-500 shrink-0"></i><span class="truncate">${escapeHtml(ev.venue)}</span></div>
+                      </div>
+                    </div>
+
+                    <div class="space-y-3 pt-3 border-t border-zinc-800/80">
+                      <div>
+                        <div class="flex items-center justify-between text-[11px] mb-1.5">
+                          <span class="text-zinc-400 truncate">${escapeHtml(ev.prizeOrPerk || 'Verified Pass')}</span>
+                          <span class="font-mono text-zinc-300">${count}/${cap}</span>
+                        </div>
+                        <div class="w-full h-1.5 bg-zinc-900 rounded-full overflow-hidden">
+                          <div class="h-full bg-[#C80000] rounded-full" style="width: ${pct}%"></div>
+                        </div>
+                      </div>
+                      <a href="app.html?event=${encodeURIComponent(ev.id)}" class="w-full py-2.5 rounded-xl bg-zinc-900 hover:bg-[#C80000] border border-zinc-800 hover:border-[#C80000] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition">
+                        <span>Apply in Mini App</span>
+                        <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+                      </a>
+                    </div>
+                  </div>
+                `;
+              })
+              .join('')}
+          </div>
+        `;
+
+        if (window.lucide) window.lucide.createIcons();
+
+        const targetMs = new Date(nearest.dateISO).getTime();
+        const updateLandingCd = () => {
+          const daysEl = document.getElementById('land-cd-days');
+          if (!daysEl || Number.isNaN(targetMs)) return;
+          const diff = Math.max(0, targetMs - Date.now());
+          document.getElementById('land-cd-days').textContent = String(Math.floor(diff / 86400000)).padStart(2, '0');
+          document.getElementById('land-cd-hours').textContent = String(Math.floor((diff / 3600000) % 24)).padStart(2, '0');
+          document.getElementById('land-cd-mins').textContent = String(Math.floor((diff / 60000) % 60)).padStart(2, '0');
+          document.getElementById('land-cd-secs').textContent = String(Math.floor((diff / 1000) % 60)).padStart(2, '0');
+        };
+        updateLandingCd();
+        if (window._landingCdTimer) clearInterval(window._landingCdTimer);
+        window._landingCdTimer = setInterval(updateLandingCd, 1000);
+      }
+
+      window.addEventListener('DOMContentLoaded', () => {
+        if (window.lucide) window.lucide.createIcons();
+        renderLandingEvents();
+      });
+    })();
+  </script>
 </body>
 </html>

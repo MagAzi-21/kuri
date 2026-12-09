@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#000000" />
+  <title>Kuri Creatives &amp; Events — Applicant Mini App</title>
+
+  <link rel="icon" type="image/png" href="assets/favicon.png" />
+
+  <!-- Telegram WebApp SDK -->
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+
+  <!-- Google Fonts: Plus Jakarta Sans & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <!-- QRCode.js -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Plus Jakarta Sans"', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'monospace'],
+          },
+          colors: {
+            kuri: {
+              bg: '#000000',
+              surface: '#111113',
+              card: '#18181B',
+              border: '#27272A',
+              red: '#D20000',
+              crimson: '#C80000',
+              bright: '#E10600',
+              muted: '#A1A1AA',
+            },
+          },
+        },
+      },
+    };
+  </script>
+
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body class="tma-body bg-black text-white">
+
+  <!-- Telegram Mini App Shell -->
+  <div class="tma-shell" id="tmaShell">
+
+    <!-- Kuri Brand Header -->
+    <header class="bg-black/95 backdrop-blur-md border-b border-zinc-900 px-4 py-3 flex items-center justify-between shrink-0 z-20">
+      <div class="flex items-center gap-2.5 cursor-pointer" onclick="switchTab('events')">
+        <svg width="132" height="32" viewBox="0 0 264 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="Kuri Creatives and Events">
+          <path d="M8 14C8 10.6863 10.6863 8 14 8C16.4 8 18.55 9.42 19.48 11.63L26.5 28.2L44.2 10.2C45.7 8.7 47.7 7.8 49.8 7.8H56C59.3137 7.8 62 10.4863 62 13.8V24.5C62 27.8137 59.3137 30.5 56 30.5H36.8L58.9 43.2C60.8 44.3 62 46.3 62 48.5V52C62 55.3137 59.3137 58 56 58H48.5C46.3 58 44.2 56.9 43 55.1L27 32.5V52C27 55.3137 24.3137 58 21 58H14C10.6863 58 8 55.3137 8 52V14Z" fill="#D20000"/>
+          <text x="74" y="42" fill="#FFFFFF" font-family="'Plus Jakarta Sans', sans-serif" font-weight="800" font-size="37" letter-spacing="-1.5">kuri</text>
+          <text x="76" y="55" fill="#A1A1AA" font-family="'Plus Jakarta Sans', sans-serif" font-weight="600" font-size="8.2" letter-spacing="1.8">CREATIVES AND EVENTS</text>
+        </svg>
+      </div>
+
+      <!-- Logged-in Telegram User Pill -->
+      <button onclick="switchTab('profile')" class="flex items-center gap-2 bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-800 pl-1.5 pr-2.5 py-1 rounded-full transition active:scale-95">
+        <div class="w-6 h-6 rounded-full bg-gradient-to-br from-[#C80000] to-zinc-800 flex items-center justify-center text-[11px] font-bold text-white border border-red-500/30 overflow-hidden" id="headerAvatar">
+          KB
+        </div>
+        <div class="text-left">
+          <div class="text-[11px] font-semibold text-white leading-none" id="headerUserName">Builder</div>
+          <div class="text-[9px] font-mono text-zinc-400 leading-tight" id="headerUserHandle">@kuri_builder</div>
+        </div>
+      </button>
+    </header>
+
+    <!-- Main Scrollable Viewport -->
+    <main id="mainViewport" class="flex-1 overflow-y-auto no-scrollbar pb-24 px-4 pt-4 space-y-5">
+      <!-- Dynamic Content Injected by JS -->
+    </main>
+
+    <!-- Toast Notification Banner -->
+    <div id="toastBanner" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 transition-all duration-200 max-w-[380px] w-[90%]">
+      <div class="bg-zinc-900 border border-zinc-700 text-white px-4 py-3 rounded-xl shadow-2xl flex items-center gap-2.5 text-xs font-medium">
+        <span class="w-2 h-2 rounded-full bg-[#C80000] shrink-0"></span>
+        <span id="toastText">Notification</span>
+      </div>
+    </div>
+
+    <!-- Fixed Bottom Navigation Bar -->
+    <nav id="bottomNav" class="bg-[#0c0c0e]/95 backdrop-blur-lg border-t border-zinc-900 px-2 py-2 grid grid-cols-4 gap-1 shrink-0 z-30">
+      <button onclick="switchTab('events')" data-tab="events" class="nav-btn flex flex-col items-center justify-center py-1.5 rounded-xl transition active:scale-95 text-[#C80000]">
+        <i data-lucide="calendar" class="w-5 h-5 mb-1"></i>
+        <span class="text-[10px] font-semibold tracking-wide">Events</span>
+      </button>
+
+      <button onclick="switchTab('runs')" data-tab="runs" class="nav-btn flex flex-col items-center justify-center py-1.5 rounded-xl transition active:scale-95 text-zinc-500 hover:text-zinc-300">
+        <i data-lucide="terminal" class="w-5 h-5 mb-1"></i>
+        <span class="text-[10px] font-semibold tracking-wide">Runs</span>
+      </button>
+
+      <button onclick="switchTab('passes')" data-tab="passes" class="nav-btn relative flex flex-col items-center justify-center py-1.5 rounded-xl transition active:scale-95 text-zinc-500 hover:text-zinc-300">
+        <div class="relative">
+          <i data-lucide="qr-code" class="w-5 h-5 mb-1"></i>
+          <span id="passBadgeCount" class="hidden absolute -top-1 -right-2 bg-[#C80000] text-white font-mono text-[9px] font-bold px-1.5 rounded-full leading-4">0</span>
+        </div>
+        <span class="text-[10px] font-semibold tracking-wide">My Pass</span>
+      </button>
+
+      <button onclick="switchTab('profile')" data-tab="profile" class="nav-btn flex flex-col items-center justify-center py-1.5 rounded-xl transition active:scale-95 text-zinc-500 hover:text-zinc-300">
+        <i data-lucide="user" class="w-5 h-5 mb-1"></i>
+        <span class="text-[10px] font-semibold tracking-wide">Profile</span>
+      </button>
+    </nav>
+
+  </div>
+
+  <!-- Modular App Scripts -->
+  <script src="js/telegram.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

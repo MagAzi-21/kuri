@@ -1,19 +1,18 @@
 (() => {
 const {
   STORAGE_KEYS,
-  EVENTS_DATA,
   DEFAULT_PROFILE,
-  SEED_PASSES,
+  getEvents,
+  getApplications,
+  saveApplication,
 } = window.KuriNewData;
 const {
   initTelegram,
-  setTelegramThemeColors,
   hapticImpact,
   hapticNotification,
   showBackButton,
   hideBackButton,
   openTelegramLink,
-  showScanQrPopup,
   closeMiniApp,
 } = window.KuriNewTelegram;
 const {
@@ -50,13 +49,8 @@ function loadInitialProfile(tgUser) {
   return base;
 }
 
-function loadSavedPasses() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEYS.PASSES);
-    return raw ? JSON.parse(raw) : [...SEED_PASSES];
-  } catch {
-    return [...SEED_PASSES];
-  }
+function loadUserPasses(tgId) {
+  return getApplications().filter((p) => !p.tgId || String(p.tgId) === String(tgId));
 }
 
 function loadVerifiedChannels() {
@@ -69,17 +63,7 @@ function loadVerifiedChannels() {
   }
 }
 
-function loadSavedTheme() {
-  try {
-    const saved = localStorage.getItem(STORAGE_KEYS.THEME);
-    return saved === 'light' || saved === 'dark' ? saved : 'dark';
-  } catch {
-    return 'dark';
-  }
-}
-
 const state = {
-  theme: loadSavedTheme(),
   activeTab: 'events',
   selectedFilter: 'All',
   activeEventId: null,
@@ -90,55 +74,25 @@ const state = {
   selectedRole: 'Backend / Cloud',
   squadMode: 'Solo',
   generatedSquadCode: 'KURI-' + Math.floor(100 + Math.random() * 900),
-  organizerMode: false,
   profile: { ...DEFAULT_PROFILE },
-  passes: loadSavedPasses(),
+  passes: [],
   isTelegramEnv: false,
 };
 
 let countdownInterval = null;
 
-function applyTheme(theme) {
-  const isDark = theme === 'dark';
-  document.documentElement.classList.toggle('dark', isDark);
-
-  const metaTheme = document.querySelector('meta[name="theme-color"]');
-  if (metaTheme) {
-    metaTheme.setAttribute('content', isDark ? '#000000' : '#ffffff');
-  }
-
-  const iconEl = document.getElementById('themeToggleIcon');
-  if (iconEl) {
-    iconEl.setAttribute('data-lucide', isDark ? 'sun' : 'moon');
-    if (window.lucide && typeof window.lucide.createIcons === 'function') {
-      window.lucide.createIcons();
-    }
-  }
-
-  setTelegramThemeColors(theme);
-}
-
-function toggleTheme() {
-  hapticImpact('light');
-  state.theme = state.theme === 'dark' ? 'light' : 'dark';
-  try {
-    localStorage.setItem(STORAGE_KEYS.THEME, state.theme);
-  } catch {
-    // Ignore storage quota errors
-  }
-  applyTheme(state.theme);
-}
-
 function initApp() {
   const { user, isTelegramEnv } = initTelegram();
   state.isTelegramEnv = isTelegramEnv;
   state.profile = loadInitialProfile(user);
+  state.passes = loadUserPasses(state.profile.tgId);
   state.selectedRole = state.profile.role || 'Backend / Cloud';
-  applyTheme(state.theme);
 
-  const subtitle = document.getElementById('tgChromeSubtitle');
-  if (subtitle) {
-    subtitle.textContent = isTelegramEnv ? 'bot • mini app' : 'preview • mini app';
+  const params = new URLSearchParams(window.location.search);
+  const deepEventId = params.get('event');
+  if (deepEventId && getEvents().some((e) => e.id === deepEventId && e.status === 'OPEN')) {
+    state.activeEventId = deepEventId;
+    state.eligibilityChecks = { ...state.verifiedChannels };
   }
 
   syncHeaderUser();
@@ -151,11 +105,11 @@ function initApp() {
 function saveState() {
   try {
     localStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(state.profile));
-    localStorage.setItem(STORAGE_KEYS.PASSES, JSON.stringify(state.passes));
     localStorage.setItem(STORAGE_KEYS.CHANNEL_VERIFIED, JSON.stringify(state.verifiedChannels));
   } catch {
     // Ignore storage quota errors
   }
+  state.passes = loadUserPasses(state.profile.tgId);
   syncHeaderUser();
   updatePassBadge();
 }
@@ -167,7 +121,7 @@ function syncHeaderUser() {
     .map((n) => n[0])
     .join('')
     .slice(0, 2)
-    .toUpperCase() || 'KC';
+    .toUpperCase() || 'KB';
 
   const nameEl = document.getElementById('headerUserName');
   const handleEl = document.getElementById('headerUserHandle');
@@ -199,6 +153,9 @@ function render() {
   const viewport = document.getElementById('mainViewport');
   if (!viewport) return;
 
+  state.passes = loadUserPasses(state.profile.tgId);
+  updatePassBadge();
+
   if (state.activeEventId) {
     viewport.innerHTML = renderEventDetailView(state, state.activeEventId);
   } else if (state.activeTab === 'events') {
@@ -218,20 +175,14 @@ function render() {
   if (state.activeTab === 'passes' && !state.activeEventId) {
     generateAllPassQRs();
   }
+
   updateCountdownDisplay();
 }
 
 function updateChromeButtons() {
-  const icon = document.getElementById('tgTopLeftIcon');
-  const label = document.getElementById('tgTopLeftLabel');
-
   if (state.activeEventId) {
-    if (icon) icon.setAttribute('data-lucide', 'arrow-left');
-    if (label) label.textContent = 'Back';
     showBackButton(handleTopLeftAction);
   } else {
-    if (icon) icon.setAttribute('data-lucide', 'x');
-    if (label) label.textContent = 'Close';
     hideBackButton();
   }
 
@@ -255,7 +206,7 @@ function switchTab(tabName) {
 }
 
 function openEventDetail(eventId) {
-  const ev = EVENTS_DATA.find((e) => e.id === eventId);
+  const ev = getEvents().find((e) => e.id === eventId);
   if (!ev) return;
 
   hapticImpact('light');
@@ -295,10 +246,16 @@ function previewJoinSquad() {
   const val = document.getElementById('quickSquadInput')?.value.trim().toUpperCase();
   if (!val || val.length < 4) {
     hapticNotification('error');
-    showToast('Enter a valid 6-character squad code');
+    showToast('Enter a valid squad code');
     return;
   }
-  openEventDetail('ethiobuild-cloud-run-2027');
+  const openRun = getEvents().find((e) => e.status === 'OPEN' && e.type === 'run');
+  if (!openRun) {
+    hapticNotification('error');
+    showToast('No open hackathon runs right now');
+    return;
+  }
+  openEventDetail(openRun.id);
   state.squadMode = 'Join Squad';
   setTimeout(() => {
     const joinInput = document.getElementById('squadCodeField');
@@ -309,8 +266,8 @@ function previewJoinSquad() {
 
 function verifyTelegramChannel(ruleId = 'tg_channel') {
   hapticImpact('light');
-  const ev = EVENTS_DATA.find((e) => e.id === state.activeEventId);
-  const rule = ev?.eligibility.find((r) => r.id === ruleId);
+  const ev = getEvents().find((e) => e.id === state.activeEventId);
+  const rule = ev?.eligibility?.find((r) => r.id === ruleId);
   const targetUrl = rule?.url || 'https://t.me/KuriCreatives';
   const handle = rule?.channelHandle || '@KuriCreatives';
 
@@ -364,7 +321,7 @@ function updatePitchCounter() {
 
 function submitApplication(e, eventId) {
   e.preventDefault();
-  const ev = EVENTS_DATA.find((item) => item.id === eventId);
+  const ev = getEvents().find((item) => item.id === eventId);
   if (!ev) return;
 
   const fullName = document.getElementById('appFullName').value.trim();
@@ -372,6 +329,7 @@ function submitApplication(e, eventId) {
   const phone = document.getElementById('appPhone').value.trim();
   const org = document.getElementById('appOrg').value.trim();
   const github = document.getElementById('appGithub').value.trim();
+  const pitch = (document.getElementById('appPitch')?.value || '').trim();
 
   let squadCode = null;
   if (ev.type === 'run') {
@@ -395,22 +353,27 @@ function submitApplication(e, eventId) {
   const passId = 'KCE-2026-' + Math.floor(1000 + Math.random() * 9000);
   const newPass = {
     passId,
+    tgId: state.profile.tgId,
     eventId: ev.id,
     eventTitle: ev.title,
     dateDisplay: ev.dateDisplay,
     venue: ev.venue,
     attendeeName: fullName,
     handle,
+    phone,
+    organization: org,
+    github,
+    pitch,
     role: state.selectedRole,
     squadMode: state.squadMode,
     squadCode,
-    status: ev.type === 'run' ? 'UNDER REVIEW' : 'CONFIRMED',
+    status: ev.approvalMode === 'manual' ? 'UNDER REVIEW' : 'CONFIRMED',
     checkedIn: false,
     checkedInAt: null,
     createdAt: new Date().toISOString(),
   };
 
-  state.passes.unshift(newPass);
+  saveApplication(newPass);
   saveState();
   hapticNotification('success');
   showToast(`Pass ${passId} generated!`);
@@ -475,65 +438,9 @@ function saveBuilderProfile(e) {
   render();
 }
 
-function toggleOrganizerMode() {
-  hapticImpact('medium');
-  state.organizerMode = !state.organizerMode;
-  render();
-}
-
-function processCheckInInput(rawInput) {
-  const input = String(rawInput || '').trim();
-  let targetId = input.toUpperCase();
-
-  if (input.startsWith('{')) {
-    try {
-      const parsed = JSON.parse(input);
-      if (parsed.passId) {
-        targetId = String(parsed.passId).trim().toUpperCase();
-      }
-    } catch {
-      hapticNotification('error');
-      showToast('Invalid QR JSON payload');
-      return false;
-    }
-  }
-
-  if (!targetId) {
-    targetId = (state.passes[0]?.passId || '').toUpperCase();
-  }
-
-  const pass = state.passes.find((p) => p.passId.toUpperCase() === targetId);
-  if (!pass) {
-    hapticNotification('error');
-    showToast(`Pass ID "${targetId}" not found`);
-    return false;
-  }
-
-  pass.checkedIn = true;
-  pass.checkedInAt = new Date().toISOString();
-  saveState();
-  hapticNotification('success');
-  showToast(`VERIFIED: ${pass.attendeeName} checked in!`);
-  render();
-  return true;
-}
-
-function scanAttendeeQr() {
+function openCommunityLink(url) {
   hapticImpact('light');
-  const opened = showScanQrPopup('Scan Kuri Creatives Attendee Pass', (scannedText) => {
-    processCheckInInput(scannedText);
-    return true;
-  });
-
-  if (!opened) {
-    showToast('Camera QR scanner unavailable in browser — enter Pass ID below');
-    document.getElementById('scanPassInput')?.focus();
-  }
-}
-
-function verifyDoorPass() {
-  const input = document.getElementById('scanPassInput');
-  processCheckInInput(input?.value || '');
+  openTelegramLink(url);
 }
 
 function startCountdownTimer() {
@@ -542,12 +449,15 @@ function startCountdownTimer() {
 }
 
 function updateCountdownDisplay() {
+  const container = document.getElementById('heroCountdown');
   const daysEl = document.getElementById('cd-days');
-  if (!daysEl) return;
+  if (!container || !daysEl) return;
 
-  const target = new Date('2026-12-18T14:00:00+03:00').getTime();
+  const iso = container.getAttribute('data-target-iso');
+  const target = iso ? new Date(iso).getTime() : NaN;
+  if (Number.isNaN(target)) return;
+
   const diff = Math.max(0, target - Date.now());
-
   const days = Math.floor(diff / (1000 * 60 * 60 * 24));
   const hours = Math.floor((diff / (1000 * 60 * 60)) % 24);
   const mins = Math.floor((diff / 1000 / 60) % 60);
@@ -562,7 +472,6 @@ function updateCountdownDisplay() {
   if (secsEl) secsEl.textContent = String(secs).padStart(2, '0');
 }
 
-// Expose handlers globally for inline event bindings across ES modules
 Object.assign(window, {
   switchTab,
   openEventDetail,
@@ -579,10 +488,7 @@ Object.assign(window, {
   copyPassId,
   sharePassInvite,
   saveBuilderProfile,
-  toggleOrganizerMode,
-  scanAttendeeQr,
-  verifyDoorPass,
-  toggleTheme,
+  openCommunityLink,
   showToast,
 });
 

@@ -1,6 +1,6 @@
 (() => {
 // Whitelisted Telegram User IDs allowed automatic Organizer access inside Telegram WebView.
-const ADMIN_IDS = [10029384];
+const ADMIN_IDS = [7474694472];
 const ORGANIZER_PASSCODE = 'KURI-ADMIN-2026';
 const ADMIN_SESSION_KEY = 'kuri_admin_session_v1';
 

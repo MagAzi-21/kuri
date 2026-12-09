@@ -1333,17 +1333,17 @@ function renderAdminSignInGate() {
         <form onsubmit="handleAdminLogin(event)" class="space-y-4">
           <div>
             <label class="block text-[11px] font-semibold kuri-text-secondary mb-1.5">Email or Username</label>
-            <input id="adminIdentifier" type="text" required placeholder="organizer@kuri.events" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3.5 py-2.5 text-xs outline-none" />
+            <input id="adminIdentifier" type="text" required placeholder="organizer@kuri.events" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3.5 py-2.5 text-base sm:text-xs outline-none" />
           </div>
 
           <div>
             <label class="block text-[11px] font-semibold kuri-text-secondary mb-1.5">Organizer Passcode</label>
-            <input id="adminPasscode" type="password" required placeholder="Enter passcode" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3.5 py-2.5 text-xs font-mono outline-none" />
+            <input id="adminPasscode" type="password" required placeholder="Enter passcode" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3.5 py-2.5 text-base sm:text-xs font-mono outline-none" />
           </div>
 
           <div id="adminAuthError" class="hidden text-xs text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900/60 rounded-xl px-3 py-2"></div>
 
-          <button type="submit" class="w-full py-3 rounded-xl bg-[#D20000] hover:bg-[#B91C1C] dark:hover:bg-[#E10600] text-white text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-2 transition active:scale-[0.98] shadow-md shadow-red-950/30">
+          <button type="submit" class="w-full py-3.5 min-h-[44px] rounded-xl bg-[#D20000] hover:bg-[#B91C1C] dark:hover:bg-[#E10600] text-white text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-2 transition active:scale-[0.98] shadow-md shadow-red-950/30">
             <i data-lucide="log-in" class="w-4 h-4"></i>
             <span>Sign In to Console</span>
           </button>
@@ -1365,25 +1365,25 @@ function renderAdminEventsTab() {
   const events = getEvents();
 
   return `
-    <div class="grid lg:grid-cols-12 gap-6 items-start">
-      <form onsubmit="handlePublishEvent(event)" class="lg:col-span-7 kuri-surface border rounded-2xl p-5 sm:p-6 space-y-5">
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
+      <form onsubmit="handlePublishEvent(event)" class="lg:col-span-7 min-w-0 w-full kuri-surface border rounded-2xl p-4 sm:p-6 space-y-5">
         <div class="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 pb-3.5">
           <div class="flex items-center gap-2">
             <i data-lucide="plus-circle" class="w-4 h-4 text-[#D20000]"></i>
-            <h2 class="text-sm font-extrabold uppercase tracking-wider kuri-text-primary">Create &amp; Publish New Event</h2>
+            <h2 class="text-sm font-extrabold uppercase tracking-wider kuri-text-primary">Create &amp; Publish Event</h2>
           </div>
-          <span class="text-[10px] font-mono text-zinc-500">Publishes immediately</span>
+          <span class="text-[10px] font-mono text-zinc-500">Live</span>
         </div>
 
-        <div class="grid sm:grid-cols-2 gap-3.5">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           <div class="sm:col-span-2">
             <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Event Title</label>
-            <input id="evTitle" type="text" required placeholder="e.g. AWS Student Builder Group: Jimma Kickoff" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-xs outline-none" />
+            <input id="evTitle" type="text" required placeholder="e.g. AWS Student Builder Group: Jimma Kickoff" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none" />
           </div>
 
           <div>
             <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Category</label>
-            <select id="evCategory" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-xs outline-none">
+            <select id="evCategory" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none">
               <option value="Workshop">Workshop</option>
               <option value="Hackathon / Run">Hackathon / Run</option>
               <option value="Creative Lab">Creative Lab</option>
@@ -1392,7 +1392,7 @@ function renderAdminEventsTab() {
 
           <div>
             <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Event Type</label>
-            <select id="evType" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-xs outline-none">
+            <select id="evType" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none">
               <option value="event">Workshop / Individual Event</option>
               <option value="run">Hackathon / Run (Squads)</option>
             </select>
@@ -1400,32 +1400,32 @@ function renderAdminEventsTab() {
 
           <div>
             <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Date &amp; Time</label>
-            <input id="evDateTime" type="datetime-local" required class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-xs font-mono outline-none" />
+            <input id="evDateTime" type="datetime-local" required class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs font-mono outline-none" />
           </div>
 
           <div>
             <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Max Capacity</label>
-            <input id="evCapacity" type="number" min="1" value="150" required class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-xs font-mono outline-none" />
+            <input id="evCapacity" type="number" min="1" value="150" required class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs font-mono outline-none" />
           </div>
 
           <div>
             <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Venue</label>
-            <input id="evVenue" type="text" required placeholder="e.g. JiT Main Auditorium" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-xs outline-none" />
+            <input id="evVenue" type="text" required placeholder="e.g. JiT Main Auditorium" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none" />
           </div>
 
           <div>
             <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">City</label>
-            <input id="evCity" type="text" required placeholder="e.g. Jimma" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-xs outline-none" />
+            <input id="evCity" type="text" required placeholder="e.g. Jimma" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none" />
           </div>
 
           <div>
             <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Perks / Prize Pool</label>
-            <input id="evPerks" type="text" required placeholder="e.g. AWS Cloud Credits + Swag" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-xs outline-none" />
+            <input id="evPerks" type="text" required placeholder="e.g. AWS Cloud Credits + Swag" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none" />
           </div>
 
           <div>
             <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Approval Mode</label>
-            <select id="evApprovalMode" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-xs outline-none">
+            <select id="evApprovalMode" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none">
               <option value="auto">Auto-Confirm Pass</option>
               <option value="manual">Manual Organizer Review</option>
             </select>
@@ -1433,22 +1433,22 @@ function renderAdminEventsTab() {
 
           <div class="sm:col-span-2">
             <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Overview</label>
-            <textarea id="evOverview" rows="3" required placeholder="Describe the session, agenda, and who should apply..." class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-xs outline-none resize-none"></textarea>
+            <textarea id="evOverview" rows="3" required placeholder="Describe the session, agenda, and who should apply..." class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none resize-none"></textarea>
           </div>
         </div>
 
-        <div class="kuri-card border rounded-2xl p-4 space-y-3">
+        <div class="kuri-card border rounded-2xl p-3.5 sm:p-4 space-y-3">
           <div class="flex items-center justify-between">
             <h3 class="text-xs font-bold uppercase tracking-wider kuri-text-primary">Required Telegram Communities</h3>
-            <span class="text-[10px] font-mono text-zinc-500">Verified via API</span>
+            <span class="text-[10px] font-mono text-zinc-500">API Verified</span>
           </div>
 
           <div class="space-y-2">
             ${PRESET_COMMUNITIES.map(
               (c) => `
-              <label class="flex items-center justify-between gap-3 kuri-surface border rounded-xl px-3 py-2.5 cursor-pointer">
+              <label class="flex items-center justify-between gap-3 kuri-surface border rounded-xl px-3 py-2.5 min-h-[44px] cursor-pointer">
                 <div class="flex items-center gap-2.5 min-w-0">
-                  <input type="checkbox" name="presetCommunity" value="${escapeHtml(c.id)}" ${c.defaultChecked ? 'checked' : ''} class="accent-[#D20000] w-4 h-4 rounded" />
+                  <input type="checkbox" name="presetCommunity" value="${escapeHtml(c.id)}" ${c.defaultChecked ? 'checked' : ''} class="accent-[#D20000] w-4 h-4 rounded shrink-0" />
                   <div class="min-w-0">
                     <div class="text-xs font-semibold kuri-text-primary truncate">${escapeHtml(c.handle)}</div>
                     <div class="text-[10px] font-mono text-zinc-500 truncate">${escapeHtml(c.url)}</div>
@@ -1465,22 +1465,22 @@ function renderAdminEventsTab() {
                   .map(
                     (cc, idx) => `
                 <div class="flex items-center justify-between gap-2 kuri-surface border rounded-xl px-3 py-2 text-xs">
-                  <div class="min-w-0"><span class="font-semibold kuri-text-primary">${escapeHtml(cc.handle)}</span><span class="text-[10px] font-mono kuri-text-secondary ml-2">${escapeHtml(cc.url)}</span></div>
-                  <button type="button" onclick="removeCustomCommunity(${idx})" class="text-zinc-500 hover:text-red-500 p-1"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+                  <div class="min-w-0"><span class="font-semibold kuri-text-primary">${escapeHtml(cc.handle)}</span><span class="text-[10px] font-mono kuri-text-secondary ml-2 break-all">${escapeHtml(cc.url)}</span></div>
+                  <button type="button" onclick="removeCustomCommunity(${idx})" class="text-zinc-500 hover:text-red-500 p-2 min-h-[36px] min-w-[36px] flex items-center justify-center shrink-0"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
                 </div>`
                   )
                   .join('')}</div>`
               : ''
           }
 
-          <div class="grid sm:grid-cols-5 gap-2 pt-1">
-            <input id="customCommHandle" type="text" placeholder="@custom_channel" class="sm:col-span-2 kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2 text-xs font-mono outline-none" />
-            <input id="customCommUrl" type="url" placeholder="https://t.me/custom_channel" class="sm:col-span-2 kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2 text-xs font-mono outline-none" />
-            <button type="button" onclick="addCustomCommunity()" class="px-3 py-2 rounded-xl kuri-surface border kuri-text-primary hover:opacity-85 text-xs font-bold transition">+ Add</button>
+          <div class="grid grid-cols-1 sm:grid-cols-5 gap-2 pt-1">
+            <input id="customCommHandle" type="text" placeholder="@custom_channel" class="sm:col-span-2 w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs font-mono outline-none" />
+            <input id="customCommUrl" type="url" placeholder="https://t.me/custom_channel" class="sm:col-span-2 w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs font-mono outline-none" />
+            <button type="button" onclick="addCustomCommunity()" class="w-full px-3 py-2.5 min-h-[44px] rounded-xl kuri-surface border kuri-text-primary hover:opacity-85 text-xs font-bold transition">+ Add</button>
           </div>
         </div>
 
-        <div class="kuri-card border rounded-2xl p-4 space-y-3">
+        <div class="kuri-card border rounded-2xl p-3.5 sm:p-4 space-y-3">
           <div class="flex items-center justify-between">
             <h3 class="text-xs font-bold uppercase tracking-wider kuri-text-primary">Custom Eligibility Toggles</h3>
             <span class="text-[10px] font-mono text-zinc-500">Toggle Rules</span>
@@ -1494,27 +1494,27 @@ function renderAdminEventsTab() {
                     .map(
                       (q, idx) => `
                   <div class="flex items-center justify-between gap-2 kuri-surface border rounded-xl px-3 py-2 text-xs kuri-text-primary">
-                    <span class="truncate">${escapeHtml(q)}</span>
-                    <button type="button" onclick="removeCustomQuestion(${idx})" class="text-zinc-500 hover:text-red-500 p-1 shrink-0"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>
+                    <span class="min-w-0 break-words">${escapeHtml(q)}</span>
+                    <button type="button" onclick="removeCustomQuestion(${idx})" class="text-zinc-500 hover:text-red-500 p-2 min-h-[36px] min-w-[36px] flex items-center justify-center shrink-0"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>
                   </div>`
                     )
                     .join('')
             }
           </div>
 
-          <div class="flex gap-2">
-            <input id="newQuestionInput" type="text" placeholder="e.g. Active university student in Ethiopia" class="flex-1 kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2 text-xs outline-none" />
-            <button type="button" onclick="addCustomQuestion()" class="px-3.5 py-2 rounded-xl kuri-surface border kuri-text-primary hover:opacity-85 text-xs font-bold transition">+ Add Rule</button>
+          <div class="flex flex-col sm:flex-row gap-2">
+            <input id="newQuestionInput" type="text" placeholder="e.g. Active university student in Ethiopia" class="w-full sm:flex-1 kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none" />
+            <button type="button" onclick="addCustomQuestion()" class="w-full sm:w-auto px-4 py-2.5 min-h-[44px] rounded-xl kuri-surface border kuri-text-primary hover:opacity-85 text-xs font-bold transition shrink-0">+ Add Rule</button>
           </div>
         </div>
 
-        <button type="submit" class="w-full py-3.5 rounded-xl bg-[#D20000] hover:bg-[#B91C1C] dark:hover:bg-[#E10600] text-white text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-2 transition shadow-lg shadow-red-950/30">
+        <button type="submit" class="w-full py-3.5 min-h-[48px] rounded-xl bg-[#D20000] hover:bg-[#B91C1C] dark:hover:bg-[#E10600] text-white text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-2 transition active:scale-[0.98] shadow-lg shadow-red-950/30">
           <i data-lucide="send" class="w-4 h-4"></i>
-          <span>Publish Event Now</span>
+          <span>Publish Event</span>
         </button>
       </form>
 
-      <div class="lg:col-span-5 space-y-4">
+      <div class="lg:col-span-5 min-w-0 w-full space-y-4">
         <div class="flex items-center justify-between">
           <h2 class="text-sm font-extrabold uppercase tracking-wider kuri-text-primary">Published Events (${events.length})</h2>
           <a href="app.html" target="_blank" class="text-xs font-semibold kuri-text-secondary hover:text-[#D20000] inline-flex items-center gap-1 transition">
@@ -1540,7 +1540,7 @@ function renderAdminEventsTab() {
                   <div class="kuri-card border rounded-2xl p-4 space-y-3">
                     <div class="flex items-start justify-between gap-2">
                       <div class="min-w-0">
-                        <div class="flex items-center gap-2 mb-1">
+                        <div class="flex flex-wrap items-center gap-2 mb-1">
                           <span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
                             isOpen
                               ? 'bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/60'
@@ -1548,7 +1548,7 @@ function renderAdminEventsTab() {
                           }">${escapeHtml(ev.status)}</span>
                           <span class="text-[10px] font-mono kuri-text-secondary">${escapeHtml(ev.category)}</span>
                         </div>
-                        <h3 class="text-sm font-bold kuri-text-primary truncate">${escapeHtml(ev.title)}</h3>
+                        <h3 class="text-sm font-bold kuri-text-primary break-words">${escapeHtml(ev.title)}</h3>
                         <div class="text-[11px] kuri-text-secondary mt-0.5">${escapeHtml(ev.dateDisplay)} • ${escapeHtml(ev.city || '')}</div>
                       </div>
                       <div class="text-right shrink-0">
@@ -1558,11 +1558,11 @@ function renderAdminEventsTab() {
                     </div>
 
                     <div class="flex items-center gap-2 pt-2 border-t border-zinc-200 dark:border-zinc-800">
-                      <button type="button" onclick="handleToggleEventStatus('${escapeHtml(ev.id)}')" class="flex-1 py-2 px-3 rounded-xl kuri-surface border text-xs font-semibold kuri-text-primary hover:opacity-85 transition">
+                      <button type="button" onclick="handleToggleEventStatus('${escapeHtml(ev.id)}')" class="flex-1 py-2.5 px-3 min-h-[44px] rounded-xl kuri-surface border text-xs font-semibold kuri-text-primary hover:opacity-85 transition">
                         ${isOpen ? 'Close Applications' : 'Reopen Applications'}
                       </button>
-                      <button type="button" onclick="handleDeleteEvent('${escapeHtml(ev.id)}')" class="py-2 px-3 rounded-xl bg-red-50 dark:bg-red-950/40 hover:bg-red-100 dark:hover:bg-red-950 border border-red-200 dark:border-red-900/60 text-xs font-semibold text-red-600 dark:text-red-400 transition" title="Delete Event">
-                        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                      <button type="button" onclick="handleDeleteEvent('${escapeHtml(ev.id)}')" class="py-2.5 px-3.5 min-h-[44px] rounded-xl bg-red-50 dark:bg-red-950/40 hover:bg-red-100 dark:hover:bg-red-950 border border-red-200 dark:border-red-900/60 text-xs font-semibold text-red-600 dark:text-red-400 transition" title="Delete Event">
+                        <i data-lucide="trash-2" class="w-4 h-4"></i>
                       </button>
                     </div>
                   </div>
@@ -1585,23 +1585,30 @@ function renderAdminApplicantsTab() {
     return matchEvent && matchStatus;
   });
 
+  const statusBadgeClass = (status) =>
+    status === 'CONFIRMED'
+      ? 'bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/70'
+      : status === 'REJECTED'
+        ? 'bg-red-50 dark:bg-red-950 text-red-700 dark:text-red-400 border border-red-200 dark:border-red-800/70'
+        : 'bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800/70';
+
   return `
-    <div class="space-y-5">
-      <div class="kuri-surface border rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div class="flex flex-wrap items-center gap-2.5">
-          <select onchange="setApplicantEventFilter(this.value)" class="kuri-input border rounded-xl px-3 py-2 text-xs outline-none">
+    <div class="space-y-4 sm:space-y-5">
+      <div class="kuri-surface border rounded-2xl p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2.5 w-full sm:w-auto">
+          <select onchange="setApplicantEventFilter(this.value)" class="w-full sm:w-auto kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none">
             <option value="ALL" ${adminState.filterEventId === 'ALL' ? 'selected' : ''}>All Events</option>
             ${events.map((e) => `<option value="${escapeHtml(e.id)}" ${adminState.filterEventId === e.id ? 'selected' : ''}>${escapeHtml(e.title)}</option>`).join('')}
           </select>
 
-          <select onchange="setApplicantStatusFilter(this.value)" class="kuri-input border rounded-xl px-3 py-2 text-xs outline-none">
+          <select onchange="setApplicantStatusFilter(this.value)" class="w-full sm:w-auto kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none">
             ${['ALL', 'UNDER REVIEW', 'CONFIRMED', 'REJECTED'].map((st) => `<option value="${st}" ${adminState.filterStatus === st ? 'selected' : ''}>${st}</option>`).join('')}
           </select>
 
-          <span class="text-xs font-mono kuri-text-secondary px-2">${filtered.length} Showing</span>
+          <span class="text-xs font-mono kuri-text-secondary px-1">${filtered.length} Showing</span>
         </div>
 
-        <button type="button" onclick="exportApplicantsCsv()" class="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl kuri-card border text-xs font-bold kuri-text-primary hover:opacity-85 transition">
+        <button type="button" onclick="exportApplicantsCsv()" class="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[44px] rounded-xl kuri-card border text-xs font-bold kuri-text-primary hover:opacity-85 transition shrink-0">
           <i data-lucide="download" class="w-3.5 h-3.5 text-[#D20000]"></i>
           <span>Export CSV</span>
         </button>
@@ -1617,42 +1624,90 @@ function renderAdminApplicantsTab() {
         </div>
       `
           : `
-        <div class="grid md:grid-cols-2 gap-4">
+        <!-- Mobile Stacked Cards (< md) -->
+        <div class="md:hidden space-y-3">
           ${filtered
             .map(
               (app) => `
             <div class="kuri-card border rounded-2xl p-4 space-y-3">
               <div class="flex items-start justify-between gap-2">
-                <div>
-                  <div class="text-sm font-extrabold kuri-text-primary">${escapeHtml(app.attendeeName)}</div>
-                  <div class="text-xs font-mono kuri-text-secondary">${escapeHtml(app.handle)} • TG ${escapeHtml(app.tgId)} • ${escapeHtml(app.phone || 'N/A')}</div>
+                <div class="min-w-0">
+                  <div class="text-sm font-extrabold kuri-text-primary truncate">${escapeHtml(app.attendeeName)}</div>
+                  <div class="text-xs font-mono kuri-text-secondary truncate">${escapeHtml(app.handle)} • TG ${escapeHtml(app.tgId)}</div>
                 </div>
-                <span class="px-2.5 py-1 rounded-full text-[10px] font-mono font-bold shrink-0 ${
-                  app.status === 'CONFIRMED'
-                    ? 'bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/70'
-                    : app.status === 'REJECTED'
-                      ? 'bg-red-50 dark:bg-red-950 text-red-700 dark:text-red-400 border border-red-200 dark:border-red-800/70'
-                      : 'bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800/70'
-                }">${escapeHtml(app.status)}</span>
+                <span class="px-2.5 py-1 rounded-full text-[10px] font-mono font-bold shrink-0 ${statusBadgeClass(app.status)}">${escapeHtml(app.status)}</span>
               </div>
 
-              <div class="text-xs kuri-text-secondary space-y-1 kuri-surface border rounded-xl p-3">
-                <div><span class="text-zinc-500">Event:</span> <span class="kuri-text-primary font-medium">${escapeHtml(app.eventTitle)}</span></div>
-                <div><span class="text-zinc-500">Pass ID:</span> <span class="font-mono kuri-text-primary">${escapeHtml(app.passId)}</span></div>
+              <div class="text-xs kuri-text-secondary space-y-1.5 kuri-surface border rounded-xl p-3">
+                <div class="font-semibold kuri-text-primary">${escapeHtml(app.eventTitle)}</div>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="px-2 py-0.5 rounded kuri-card border text-[10px] font-semibold kuri-text-primary">${escapeHtml(app.role)}</span>
+                  <span class="font-mono text-[10px]">${escapeHtml(app.passId)}</span>
+                  ${app.squadCode ? `<span class="font-mono text-[10px] font-bold text-[#D20000] dark:text-[#E10600]">Squad ${escapeHtml(app.squadCode)}</span>` : ''}
+                </div>
                 <div><span class="text-zinc-500">Org:</span> ${escapeHtml(app.organization || 'N/A')}</div>
-                <div><span class="text-zinc-500">Role:</span> ${escapeHtml(app.role)} ${app.squadCode ? `• <span class="font-mono text-[#D20000] dark:text-[#E10600]">Squad ${escapeHtml(app.squadCode)}</span>` : ''}</div>
-                ${app.github ? `<div><span class="text-zinc-500">GitHub:</span> <a href="${escapeHtml(app.github)}" target="_blank" rel="noopener noreferrer" class="text-[#D20000] dark:text-[#E10600] hover:underline font-mono break-all">${escapeHtml(app.github)}</a></div>` : ''}
+                <div><span class="text-zinc-500">Phone:</span> <span class="font-mono">${escapeHtml(app.phone || 'N/A')}</span></div>
+                ${app.github ? `<div><a href="${escapeHtml(app.github)}" target="_blank" rel="noopener noreferrer" class="text-[#D20000] dark:text-[#E10600] hover:underline font-mono break-all inline-flex items-center gap-1"><i data-lucide="external-link" class="w-3 h-3 shrink-0"></i><span>${escapeHtml(app.github)}</span></a></div>` : ''}
                 ${app.pitch ? `<div class="pt-1 italic">"${escapeHtml(app.pitch)}"</div>` : ''}
               </div>
 
-              <div class="flex items-center gap-2">
-                <button type="button" onclick="handleUpdateAppStatus('${escapeHtml(app.passId)}', 'CONFIRMED')" class="flex-1 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-600/20 hover:bg-emerald-100 dark:hover:bg-emerald-600/30 border border-emerald-200 dark:border-emerald-700/50 text-emerald-700 dark:text-emerald-300 text-xs font-bold transition">Approve</button>
-                <button type="button" onclick="handleUpdateAppStatus('${escapeHtml(app.passId)}', 'REJECTED')" class="flex-1 py-2 rounded-xl bg-red-50 dark:bg-red-950/50 hover:bg-red-100 dark:hover:bg-red-950 border border-red-200 dark:border-red-900/60 text-red-700 dark:text-red-300 text-xs font-bold transition">Reject</button>
+              <div class="grid grid-cols-2 gap-2">
+                <button type="button" onclick="handleUpdateAppStatus('${escapeHtml(app.passId)}', 'CONFIRMED')" class="py-2.5 min-h-[44px] rounded-xl bg-emerald-50 dark:bg-emerald-600/20 hover:bg-emerald-100 dark:hover:bg-emerald-600/30 border border-emerald-200 dark:border-emerald-700/50 text-emerald-700 dark:text-emerald-300 text-xs font-bold transition active:scale-95">Approve</button>
+                <button type="button" onclick="handleUpdateAppStatus('${escapeHtml(app.passId)}', 'REJECTED')" class="py-2.5 min-h-[44px] rounded-xl kuri-surface hover:opacity-85 border kuri-text-secondary text-xs font-bold transition active:scale-95">Reject</button>
               </div>
             </div>
           `
             )
             .join('')}
+        </div>
+
+        <!-- Desktop Multi-Column Table (>= md) -->
+        <div class="hidden md:block kuri-card border rounded-2xl overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="border-b border-zinc-200 dark:border-zinc-800 text-[10px] font-mono uppercase tracking-wider kuri-text-secondary">
+                <th class="py-3 px-4">Applicant</th>
+                <th class="py-3 px-4">Event &amp; Pass</th>
+                <th class="py-3 px-4">Role / Org / GitHub</th>
+                <th class="py-3 px-4">Status</th>
+                <th class="py-3 px-4 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-zinc-200 dark:divide-zinc-800 text-xs">
+              ${filtered
+                .map(
+                  (app) => `
+                <tr class="hover:bg-zinc-50 dark:hover:bg-zinc-900/50 transition">
+                  <td class="py-3.5 px-4 align-top">
+                    <div class="font-bold kuri-text-primary">${escapeHtml(app.attendeeName)}</div>
+                    <div class="font-mono text-[11px] kuri-text-secondary">${escapeHtml(app.handle)}</div>
+                    <div class="font-mono text-[10px] text-zinc-500">TG ${escapeHtml(app.tgId)} • ${escapeHtml(app.phone || 'N/A')}</div>
+                  </td>
+                  <td class="py-3.5 px-4 align-top">
+                    <div class="font-semibold kuri-text-primary">${escapeHtml(app.eventTitle)}</div>
+                    <div class="font-mono text-[11px] kuri-text-secondary">${escapeHtml(app.passId)}</div>
+                    ${app.squadCode ? `<div class="font-mono text-[11px] text-[#D20000] dark:text-[#E10600]">Squad: ${escapeHtml(app.squadCode)}</div>` : ''}
+                  </td>
+                  <td class="py-3.5 px-4 align-top max-w-xs">
+                    <div class="font-semibold kuri-text-primary">${escapeHtml(app.role)}</div>
+                    <div class="kuri-text-secondary">${escapeHtml(app.organization || 'N/A')}</div>
+                    ${app.github ? `<a href="${escapeHtml(app.github)}" target="_blank" rel="noopener noreferrer" class="text-[#D20000] dark:text-[#E10600] hover:underline font-mono text-[11px] break-all">${escapeHtml(app.github)}</a>` : ''}
+                  </td>
+                  <td class="py-3.5 px-4 align-top">
+                    <span class="px-2.5 py-1 rounded-full text-[10px] font-mono font-bold inline-block ${statusBadgeClass(app.status)}">${escapeHtml(app.status)}</span>
+                  </td>
+                  <td class="py-3.5 px-4 align-top text-right whitespace-nowrap">
+                    <div class="inline-flex items-center gap-1.5">
+                      <button type="button" onclick="handleUpdateAppStatus('${escapeHtml(app.passId)}', 'CONFIRMED')" class="px-3 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-600/20 hover:bg-emerald-100 dark:hover:bg-emerald-600/30 border border-emerald-200 dark:border-emerald-700/50 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold transition">Approve</button>
+                      <button type="button" onclick="handleUpdateAppStatus('${escapeHtml(app.passId)}', 'REJECTED')" class="px-3 py-1.5 rounded-lg kuri-surface hover:opacity-85 border kuri-text-secondary text-[11px] font-bold transition">Reject</button>
+                    </div>
+                  </td>
+                </tr>
+              `
+                )
+                .join('')}
+            </tbody>
+          </table>
         </div>
       `
       }
@@ -1671,36 +1726,36 @@ function renderAdminScannerTab() {
 
   return `
     <div class="max-w-xl mx-auto space-y-5">
-      <div class="kuri-card border rounded-2xl p-5 space-y-4">
-        <div class="flex items-center justify-between">
+      <div class="kuri-card border rounded-2xl p-4 sm:p-5 space-y-4">
+        <div class="flex items-center justify-between gap-3">
           <div>
             <h2 class="text-base font-extrabold kuri-text-primary">Door Check-In Scanner</h2>
-            <p class="text-xs kuri-text-secondary">Scan attendee QR codes or verify Pass IDs manually</p>
+            <p class="text-xs kuri-text-secondary">One-handed venue QR scan or manual Pass ID</p>
           </div>
-          <div class="text-right">
+          <div class="text-right shrink-0">
             <div class="text-lg font-extrabold font-mono text-emerald-600 dark:text-emerald-400">${checkedIn} / ${confirmed.length}</div>
             <div class="text-[10px] text-zinc-500 uppercase">Checked In</div>
           </div>
         </div>
 
+        <button type="button" onclick="handleScanQr()" class="w-full py-4 min-h-[56px] rounded-2xl bg-[#D20000] hover:bg-[#B91C1C] dark:hover:bg-[#E10600] text-white text-sm font-extrabold uppercase tracking-wider flex items-center justify-center gap-2.5 transition active:scale-[0.98] shadow-lg shadow-red-950/30">
+          <i data-lucide="qr-code" class="w-5 h-5"></i>
+          <span>Scan Attendee QR</span>
+        </button>
+
         <div>
           <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Active Event Filter</label>
-          <select onchange="setScannerEvent(this.value)" class="w-full kuri-input border rounded-xl px-3 py-2.5 text-xs outline-none">
+          <select onchange="setScannerEvent(this.value)" class="w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none">
             <option value="ALL" ${adminState.scannerEventId === 'ALL' ? 'selected' : ''}>All Confirmed Events</option>
             ${events.map((e) => `<option value="${escapeHtml(e.id)}" ${adminState.scannerEventId === e.id ? 'selected' : ''}>${escapeHtml(e.title)}</option>`).join('')}
           </select>
         </div>
 
-        <button type="button" onclick="handleScanQr()" class="w-full py-3.5 rounded-xl bg-[#D20000] hover:bg-[#B91C1C] dark:hover:bg-[#E10600] text-white text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-2 transition shadow-lg shadow-red-950/30">
-          <i data-lucide="qr-code" class="w-4 h-4"></i>
-          <span>Open Telegram QR Scanner</span>
-        </button>
-
         <div class="space-y-2 pt-2 border-t border-zinc-200 dark:border-zinc-800">
           <label class="block text-[11px] font-semibold kuri-text-secondary">Manual Pass ID / QR JSON</label>
-          <div class="flex gap-2">
-            <input id="adminScanInput" type="text" placeholder="KCE-2026-XXXX" class="flex-1 kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-xs font-mono uppercase outline-none" />
-            <button type="button" onclick="handleManualCheckIn()" class="px-4 py-2.5 rounded-xl kuri-surface border kuri-text-primary hover:opacity-85 text-xs font-bold transition">Verify</button>
+          <div class="flex flex-col sm:flex-row gap-2">
+            <input id="adminScanInput" type="text" placeholder="KCE-2026-XXXX" class="w-full sm:flex-1 kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs font-mono uppercase outline-none" />
+            <button type="button" onclick="handleManualCheckIn()" class="w-full sm:w-auto px-5 py-2.5 min-h-[44px] rounded-xl kuri-surface border kuri-text-primary hover:opacity-85 text-xs font-bold transition shrink-0">Verify Pass</button>
           </div>
         </div>
 
@@ -1725,37 +1780,36 @@ function renderAdminApp() {
   }
 
   const tabs = [
-    { id: 'events', label: 'Publish & Manage Events', icon: 'calendar-plus' },
+    { id: 'events', label: 'Publish & Manage', icon: 'calendar-plus' },
     { id: 'applicants', label: 'Applicant Queue', icon: 'users' },
     { id: 'scanner', label: 'Door Check-In', icon: 'scan-line' },
   ];
 
   const allEvents = getEvents();
-  const openCount = allEvents.filter((e) => e.status === 'OPEN').length;
   const allApps = getApplications();
-  const confirmedCount = allApps.filter((a) => a.status === 'CONFIRMED').length;
+  const pendingCount = allApps.filter((a) => a.status === 'UNDER REVIEW').length;
   const checkedInCount = allApps.filter((a) => a.checkedIn).length;
   const orgInitials = String(adminState.auth.organizer || 'KO').slice(0, 2).toUpperCase();
   const isDark = document.documentElement.classList.contains('dark');
 
   root.innerHTML = `
-    <div class="min-h-screen flex flex-col">
+    <div class="min-h-screen w-full max-w-full overflow-x-hidden flex flex-col">
       <header class="sticky top-0 z-30 kuri-header border-b transition-colors">
-        <div class="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-          <div class="flex items-center gap-3">
-            <a href="index.html" class="flex items-center">${KURI_LOGO_IMG}</a>
+        <div class="max-w-6xl mx-auto px-3 py-2.5 sm:px-6 sm:h-16 flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <a href="index.html" class="flex items-center shrink-0">${KURI_LOGO_IMG}</a>
             <span class="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#D20000]/10 dark:bg-[#C80000]/20 border border-[#D20000]/30 text-[10px] font-mono font-bold uppercase tracking-wider text-[#D20000] dark:text-[#E10600]">ORGANIZER CONSOLE</span>
           </div>
 
-          <div class="flex items-center gap-2">
-            <button id="themeToggleBtn" onclick="toggleTheme()" aria-label="Toggle theme" title="Switch Light / Dark Mode" class="w-8 h-8 rounded-full kuri-surface border flex items-center justify-center kuri-text-secondary hover:text-[#D20000] transition active:scale-95">
+          <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button id="themeToggleBtn" onclick="toggleTheme()" aria-label="Toggle theme" title="Switch Light / Dark Mode" class="w-9 h-9 rounded-full kuri-surface border flex items-center justify-center kuri-text-secondary hover:text-[#D20000] transition active:scale-95">
               <i data-lucide="${isDark ? 'sun' : 'moon'}" id="themeToggleIcon" class="w-4 h-4"></i>
             </button>
             <div class="hidden sm:flex items-center gap-2 kuri-surface border pl-1.5 pr-3 py-1 rounded-full">
               <div class="w-6 h-6 rounded-full bg-gradient-to-br from-[#D20000] to-zinc-800 flex items-center justify-center text-[10px] font-bold text-white border border-red-500/30">${escapeHtml(orgInitials)}</div>
               <span class="text-[11px] font-mono kuri-text-primary">${escapeHtml(adminState.auth.organizer)}</span>
             </div>
-            <button type="button" onclick="handleAdminSignOut()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full kuri-surface border text-xs font-semibold kuri-text-primary hover:opacity-85 transition active:scale-95">
+            <button type="button" onclick="handleAdminSignOut()" class="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-full kuri-surface border text-xs font-semibold kuri-text-primary hover:opacity-85 transition active:scale-95">
               <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
               <span>Sign Out</span>
             </button>
@@ -1763,31 +1817,51 @@ function renderAdminApp() {
         </div>
       </header>
 
-      <div class="max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6 flex-1">
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <div class="kuri-card border rounded-xl p-3.5">
-            <div class="text-[10px] font-mono text-zinc-500 uppercase tracking-wider">Open Events</div>
-            <div class="text-xl font-extrabold font-mono kuri-text-primary mt-0.5">${openCount}</div>
+      <!-- Mobile Sticky Horizontal Scrollable Pill Tabs -->
+      <div class="md:hidden sticky top-[57px] z-20 kuri-header border-b px-3 py-2 overflow-x-auto no-scrollbar flex gap-2">
+        ${tabs
+          .map(
+            (t) => `
+          <button type="button" onclick="switchAdminTab('${t.id}')" class="inline-flex items-center gap-1.5 px-3.5 min-h-[44px] rounded-full text-xs font-bold whitespace-nowrap shrink-0 transition active:scale-95 ${
+            adminState.activeTab === t.id
+              ? 'bg-[#D20000] text-white shadow-md shadow-red-950/30'
+              : 'kuri-surface border kuri-text-secondary'
+          }">
+            <i data-lucide="${t.icon}" class="w-4 h-4"></i>
+            <span>${t.label}</span>
+          </button>
+        `
+          )
+          .join('')}
+      </div>
+
+      <div class="max-w-6xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-5 sm:space-y-6 flex-1">
+        <!-- Responsive KPI Metrics Grid (2x2 mobile, 4-col desktop) -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-4">
+          <div class="kuri-card border rounded-xl p-3 sm:p-3.5">
+            <div class="text-[10px] font-mono text-zinc-500 uppercase tracking-wider">Total Events</div>
+            <div class="text-xl font-extrabold font-mono kuri-text-primary mt-0.5">${allEvents.length}</div>
           </div>
-          <div class="kuri-card border rounded-xl p-3.5">
+          <div class="kuri-card border rounded-xl p-3 sm:p-3.5">
             <div class="text-[10px] font-mono text-zinc-500 uppercase tracking-wider">Total Applicants</div>
             <div class="text-xl font-extrabold font-mono kuri-text-primary mt-0.5">${allApps.length}</div>
           </div>
-          <div class="kuri-card border rounded-xl p-3.5">
-            <div class="text-[10px] font-mono text-zinc-500 uppercase tracking-wider">Confirmed</div>
-            <div class="text-xl font-extrabold font-mono text-emerald-600 dark:text-emerald-400 mt-0.5">${confirmedCount}</div>
+          <div class="kuri-card border rounded-xl p-3 sm:p-3.5">
+            <div class="text-[10px] font-mono text-zinc-500 uppercase tracking-wider">Pending Review</div>
+            <div class="text-xl font-extrabold font-mono text-amber-600 dark:text-amber-400 mt-0.5">${pendingCount}</div>
           </div>
-          <div class="kuri-card border rounded-xl p-3.5">
+          <div class="kuri-card border rounded-xl p-3 sm:p-3.5">
             <div class="text-[10px] font-mono text-zinc-500 uppercase tracking-wider">Checked In</div>
             <div class="text-xl font-extrabold font-mono text-[#D20000] dark:text-[#E10600] mt-0.5">${checkedInCount}</div>
           </div>
         </div>
 
-        <div class="flex flex-wrap gap-2 border-b border-zinc-200 dark:border-zinc-900 pb-4">
+        <!-- Desktop Tabs -->
+        <div class="hidden md:flex flex-wrap gap-2 border-b border-zinc-200 dark:border-zinc-900 pb-4">
           ${tabs
             .map(
               (t) => `
-            <button type="button" onclick="switchAdminTab('${t.id}')" class="inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs font-bold transition active:scale-95 ${
+            <button type="button" onclick="switchAdminTab('${t.id}')" class="inline-flex items-center gap-2 px-4 min-h-[44px] rounded-full text-xs font-bold transition active:scale-95 ${
               adminState.activeTab === t.id
                 ? 'bg-[#D20000] text-white shadow-md shadow-red-950/30'
                 : 'kuri-surface border kuri-text-secondary hover:opacity-85'

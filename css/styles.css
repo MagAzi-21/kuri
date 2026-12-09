@@ -40,6 +40,7 @@ body {
   margin: 0;
   padding: 0;
   width: 100%;
+  max-width: 100vw;
   min-height: 100dvh;
   overflow-x: hidden;
   transition: background-color 0.2s ease, color 0.2s ease;
@@ -94,11 +95,19 @@ html.dark .logo-light {
 }
 
 .kuri-logo-img {
-  height: 56px;
+  height: 44px;
   width: auto;
   object-fit: contain;
-  margin-top: -12px;
-  margin-bottom: -12px;
+  margin-top: -10px;
+  margin-bottom: -10px;
+}
+
+@media (min-width: 640px) {
+  .kuri-logo-img {
+    height: 56px;
+    margin-top: -12px;
+    margin-bottom: -12px;
+  }
 }
 
 /* Full-bleed mobile viewport inside Telegram WebViews */

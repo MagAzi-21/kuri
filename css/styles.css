@@ -1,0 +1,145 @@
+:root {
+  --bg-outer: #e4e4e7;
+  --bg-shell: #f4f4f5;
+  --text-primary: #09090b;
+  --border-shell: #d4d4d8;
+  --shadow-shell: 0 25px 60px -15px rgba(0, 0, 0, 0.15), 0 0 0 1px rgba(0, 0, 0, 0.05);
+  --divider-border: #e4e4e7;
+  --divider-cutout-bg: #f4f4f5;
+}
+
+html.dark {
+  --bg-outer: #09090b;
+  --bg-shell: #000000;
+  --text-primary: #ffffff;
+  --border-shell: #27272A;
+  --shadow-shell: 0 25px 70px -15px rgba(200, 0, 0, 0.14), 0 0 0 1px rgba(255, 255, 255, 0.04);
+  --divider-border: #27272A;
+  --divider-cutout-bg: #000000;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  background-color: var(--bg-shell);
+  color: var(--text-primary);
+  font-family: 'Plus Jakarta Sans', sans-serif;
+  margin: 0;
+  padding: 0;
+  width: 100vw;
+  min-height: 100dvh;
+  overflow-x: hidden;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+body {
+  display: flex;
+  justify-content: center;
+  align-items: stretch;
+}
+
+/* Full-bleed mobile viewport inside Telegram WebViews */
+.tma-shell {
+  width: 100vw;
+  height: 100dvh;
+  background-color: var(--bg-shell);
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  overflow: hidden;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+/* Centered mobile frame on desktop viewports */
+@media (min-width: 500px) {
+  body {
+    background-color: var(--bg-outer);
+    align-items: center;
+  }
+
+  .tma-shell {
+    width: 100%;
+    max-width: 430px;
+    height: 92vh;
+    max-height: 880px;
+    border-radius: 32px;
+    border: 1px solid var(--border-shell);
+    box-shadow: var(--shadow-shell);
+    padding-top: 0;
+    padding-bottom: 0;
+  }
+}
+
+/* Custom Scrollbar */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Ticket cutout effect for My Pass */
+.ticket-divider {
+  position: relative;
+  border-top: 1px dashed var(--divider-border);
+}
+
+.ticket-divider::before,
+.ticket-divider::after {
+  content: '';
+  position: absolute;
+  top: -10px;
+  width: 20px;
+  height: 20px;
+  background-color: var(--divider-cutout-bg);
+  border-radius: 9999px;
+  border: 1px solid var(--divider-border);
+}
+
+.ticket-divider::before {
+  left: -26px;
+}
+
+.ticket-divider::after {
+  right: -26px;
+}
+
+/* QR Code container styling */
+.qr-wrapper img,
+.qr-wrapper canvas {
+  margin: 0 auto;
+  border-radius: 8px;
+}
+
+/* Smooth transitions */
+.fade-in {
+  animation: fadeIn 0.22s ease-out forwards;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Toggle Switch */
+.toggle-track {
+  transition: background-color 0.2s ease;
+}
+
+.toggle-thumb {
+  transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+}

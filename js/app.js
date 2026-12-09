@@ -59,11 +59,13 @@ function loadSavedPasses() {
   }
 }
 
-function loadChannelVerified() {
+function loadVerifiedChannels() {
   try {
-    return JSON.parse(localStorage.getItem(STORAGE_KEYS.CHANNEL_VERIFIED) || 'false');
+    const parsed = JSON.parse(localStorage.getItem(STORAGE_KEYS.CHANNEL_VERIFIED) || '{}');
+    if (parsed === true) return { tg_channel: true };
+    return parsed && typeof parsed === 'object' ? parsed : {};
   } catch {
-    return false;
+    return {};
   }
 }
 
@@ -81,8 +83,8 @@ const state = {
   activeTab: 'events',
   selectedFilter: 'All',
   activeEventId: null,
-  channelVerified: loadChannelVerified(),
-  verifyingChannel: false,
+  verifiedChannels: loadVerifiedChannels(),
+  verifyingChannels: {},
   eligibilityChecks: {},
   eligibilityUnlocked: false,
   selectedRole: 'Backend / Cloud',
@@ -150,7 +152,7 @@ function saveState() {
   try {
     localStorage.setItem(STORAGE_KEYS.PROFILE, JSON.stringify(state.profile));
     localStorage.setItem(STORAGE_KEYS.PASSES, JSON.stringify(state.passes));
-    localStorage.setItem(STORAGE_KEYS.CHANNEL_VERIFIED, JSON.stringify(state.channelVerified));
+    localStorage.setItem(STORAGE_KEYS.CHANNEL_VERIFIED, JSON.stringify(state.verifiedChannels));
   } catch {
     // Ignore storage quota errors
   }
@@ -259,7 +261,7 @@ function openEventDetail(eventId) {
   hapticImpact('light');
   state.activeEventId = eventId;
   state.eligibilityChecks = {
-    tg_channel: state.channelVerified,
+    ...state.verifiedChannels,
   };
   state.eligibilityUnlocked = false;
   state.selectedRole = state.profile.role || 'Backend / Cloud';
@@ -305,18 +307,25 @@ function previewJoinSquad() {
   showToast(`Squad ${val} ready — verify eligibility to join`);
 }
 
-function verifyTelegramChannel() {
+function verifyTelegramChannel(ruleId = 'tg_channel') {
   hapticImpact('light');
-  state.verifyingChannel = true;
+  const ev = EVENTS_DATA.find((e) => e.id === state.activeEventId);
+  const rule = ev?.eligibility.find((r) => r.id === ruleId);
+  const targetUrl = rule?.url || 'https://t.me/KuriCreatives';
+  const handle = rule?.channelHandle || '@KuriCreatives';
+
+  openTelegramLink(targetUrl);
+
+  state.verifyingChannels[ruleId] = true;
   render();
 
   setTimeout(() => {
-    state.verifyingChannel = false;
-    state.channelVerified = true;
-    state.eligibilityChecks.tg_channel = true;
+    state.verifyingChannels[ruleId] = false;
+    state.verifiedChannels[ruleId] = true;
+    state.eligibilityChecks[ruleId] = true;
     saveState();
     hapticNotification('success');
-    showToast('Membership in @KuriCreatives verified');
+    showToast(`Membership in ${handle} verified`);
     render();
   }, 750);
 }

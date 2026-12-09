@@ -233,7 +233,7 @@ function renderEventDetailView(state, eventId) {
   const existingPass = state.passes.find((p) => p.eventId === eventId);
 
   const allPassed = ev.eligibility.every((rule) => {
-    if (rule.type === 'channel') return state.channelVerified;
+    if (rule.type === 'channel') return Boolean(state.verifiedChannels[rule.id]);
     return Boolean(state.eligibilityChecks[rule.id]);
   });
 
@@ -313,27 +313,38 @@ function renderEventDetailView(state, eventId) {
             ${ev.eligibility
               .map((rule) => {
                 if (rule.type === 'channel') {
+                  const isVerified = Boolean(state.verifiedChannels[rule.id]);
+                  const isVerifying = Boolean(state.verifyingChannels[rule.id]);
+                  const handle = rule.channelHandle || '@KuriCreatives';
+                  const btnLabel = rule.buttonLabel || `Verify ${handle}`;
+                  const checkingLabel = rule.checkingLabel || `Checking ${handle}...`;
+
                   return `
-                  <div class="bg-zinc-50 dark:bg-zinc-900/90 border border-zinc-200 dark:border-zinc-800 rounded-xl p-3 space-y-2.5">
+                  <div class="${
+                    isVerified
+                      ? 'bg-emerald-50/70 dark:bg-emerald-950/25 border-emerald-300 dark:border-emerald-800/70'
+                      : 'bg-zinc-50 dark:bg-zinc-900/90 border-zinc-200 dark:border-zinc-800'
+                  } border rounded-xl p-3 space-y-2.5 transition">
                     <div class="flex items-start justify-between gap-2">
                       <span class="text-xs text-zinc-800 dark:text-zinc-200 leading-snug">${escapeHtml(rule.label)}</span>
                       ${
-                        state.channelVerified
+                        isVerified
                           ? `<i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5"></i>`
                           : `<i data-lucide="lock" class="w-4 h-4 text-zinc-500 shrink-0 mt-0.5"></i>`
                       }
                     </div>
                     ${
-                      state.channelVerified
+                      isVerified
                         ? `
                       <div class="text-[11px] font-mono text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
-                        <span>Verified via Telegram Bot API (getChatMember)</span>
+                        <i data-lucide="check" class="w-3.5 h-3.5 shrink-0"></i>
+                        <span>Verified ${escapeHtml(handle)} via Telegram</span>
                       </div>
                     `
                         : `
-                      <button onclick="verifyTelegramChannel()" ${state.verifyingChannel ? 'disabled' : ''} class="w-full py-2 px-3 rounded-lg bg-zinc-200 hover:bg-zinc-300 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-900 dark:text-white text-xs font-semibold flex items-center justify-center gap-2 transition">
-                        <i data-lucide="${state.verifyingChannel ? 'loader-2' : 'send'}" class="w-3.5 h-3.5 ${state.verifyingChannel ? 'animate-spin' : ''}"></i>
-                        <span>${state.verifyingChannel ? 'Checking @KuriCreatives...' : 'Verify @KuriCreatives Membership'}</span>
+                      <button type="button" onclick="verifyTelegramChannel('${escapeHtml(rule.id)}')" ${isVerifying ? 'disabled' : ''} class="w-full py-2 px-3 rounded-lg bg-zinc-200 hover:bg-zinc-300 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-900 dark:text-white text-xs font-semibold flex items-center justify-center gap-2 transition active:scale-[0.98]">
+                        <i data-lucide="${isVerifying ? 'loader-2' : 'send'}" class="w-3.5 h-3.5 ${isVerifying ? 'animate-spin' : ''}"></i>
+                        <span>${escapeHtml(isVerifying ? checkingLabel : btnLabel)}</span>
                       </button>
                     `
                     }

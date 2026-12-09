@@ -2,6 +2,7 @@
 const STORAGE_KEYS = {
   EVENTS: 'kuri_prod_events_v1',
   APPLICATIONS: 'kuri_all_applications_v1',
+  ORGANIZERS: 'kuri_organizers_v1',
 };
 
 let EVENTS_DATA = [];
@@ -79,6 +80,53 @@ function toggleEventStatus(eventId) {
   return target;
 }
 
+function toggleEventFeatured(eventId) {
+  const events = getEvents();
+  const target = events.find((e) => e.id === eventId);
+  if (!target) return null;
+  target.featured = !target.featured;
+  writeJson(STORAGE_KEYS.EVENTS, events);
+  EVENTS_DATA = events;
+  return target;
+}
+
+function getOrganizers() {
+  const list = readJson(STORAGE_KEYS.ORGANIZERS, []);
+  return Array.isArray(list) ? list : [];
+}
+
+function saveOrganizer(orgObj) {
+  const list = getOrganizers();
+  const idx = list.findIndex((o) => o.id === orgObj.id);
+  const record = {
+    status: 'PENDING',
+    createdAt: new Date().toISOString(),
+    ...orgObj,
+  };
+  if (idx >= 0) {
+    list[idx] = { ...list[idx], ...record };
+  } else {
+    list.unshift(record);
+  }
+  writeJson(STORAGE_KEYS.ORGANIZERS, list);
+  return record;
+}
+
+function updateOrganizerStatus(orgId, status) {
+  const list = getOrganizers();
+  const target = list.find((o) => o.id === orgId);
+  if (!target) return null;
+  target.status = status;
+  writeJson(STORAGE_KEYS.ORGANIZERS, list);
+  return target;
+}
+
+function deleteOrganizer(orgId) {
+  const list = getOrganizers().filter((o) => o.id !== orgId);
+  writeJson(STORAGE_KEYS.ORGANIZERS, list);
+  return list;
+}
+
 function getApplications() {
   const list = readJson(STORAGE_KEYS.APPLICATIONS, []);
   APPLICATIONS_DATA = Array.isArray(list) ? list : [];
@@ -142,16 +190,19 @@ function getEventApplicantCount(eventId) {
 }
 
 function loadUserProfile(tgUser) {
-  const tgId = tgUser?.id ?? 'guest';
+  const tgId = tgUser?.id ?? 999999999;
   const saved = readJson(profileKey(tgId), null);
-  const tgFullName = [tgUser?.first_name, tgUser?.last_name].filter(Boolean).join(' ').trim();
-  const tgHandle = tgUser?.username ? `@${tgUser.username}` : '';
+  const isFallback = Boolean(tgUser?.isFallback);
+  const tgFullName = isFallback
+    ? ''
+    : [tgUser?.first_name, tgUser?.last_name].filter(Boolean).join(' ').trim();
+  const tgHandle = isFallback || !tgUser?.username ? '' : `@${tgUser.username}`;
 
   const defaults = {
     tgId,
-    fullName: tgFullName || 'Builder',
-    handle: tgHandle || `@user_${tgId}`,
-    phone: '+251 ',
+    fullName: tgFullName,
+    handle: tgHandle,
+    phone: '',
     organization: '',
     role: 'Backend / Cloud',
     github: '',
@@ -220,6 +271,11 @@ window.KuriNewData = {
   saveEvent,
   deleteEvent,
   toggleEventStatus,
+  toggleEventFeatured,
+  getOrganizers,
+  saveOrganizer,
+  updateOrganizerStatus,
+  deleteOrganizer,
   getApplications,
   saveApplication,
   updateApplicationStatus,

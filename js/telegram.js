@@ -5,10 +5,10 @@
 
 (() => {
 const GUEST_USER = Object.freeze({
-  id: 'guest',
+  id: 999999999,
   first_name: 'Guest',
-  last_name: '',
-  username: '',
+  last_name: 'Builder',
+  username: 'guest_builder',
   photo_url: '',
   isFallback: true,
 });

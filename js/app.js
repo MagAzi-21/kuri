@@ -4,6 +4,10 @@ const {
   saveEvent,
   deleteEvent,
   toggleEventStatus,
+  toggleEventFeatured,
+  getOrganizers,
+  updateOrganizerStatus,
+  deleteOrganizer,
   getApplications,
   saveApplication,
   updateApplicationStatus,
@@ -43,20 +47,6 @@ const PRESET_COMMUNITIES = [
     handle: '@KuriCreatives',
     label: 'Join Kuri Creatives & Events — @KuriCreatives',
     url: 'https://t.me/KuriCreatives',
-    defaultChecked: true,
-  },
-  {
-    id: 'aws_jimma_channel',
-    handle: '@aws_jimma',
-    label: 'Join AWS Student Builder Group Jimma — @aws_jimma',
-    url: 'https://t.me/aws_jimma',
-    defaultChecked: true,
-  },
-  {
-    id: 'aws_jimma_group',
-    handle: '@aws_jimma_group',
-    label: 'Join AWS Jimma Community Group — @aws_jimma_group',
-    url: 'https://t.me/aws_jimma_group',
     defaultChecked: true,
   },
 ];
@@ -156,7 +146,11 @@ function slugifyId(title) {
 function getOpenEvents() {
   return getEvents()
     .filter((e) => e.status === 'OPEN')
-    .sort((a, b) => new Date(a.dateISO || 0) - new Date(b.dateISO || 0));
+    .sort((a, b) => {
+      const featDiff = (b.featured ? 1 : 0) - (a.featured ? 1 : 0);
+      if (featDiff !== 0) return featDiff;
+      return new Date(a.dateISO || 0) - new Date(b.dateISO || 0);
+    });
 }
 
 /* ============================================================================
@@ -680,21 +674,21 @@ function renderMiniAppEventDetailView(eventId) {
             <div class="grid grid-cols-1 gap-3">
               <div>
                 <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Full Name</label>
-                <input type="text" id="appFullName" required value="${escapeHtml(appState.profile.fullName)}" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-xs outline-none" />
+                <input type="text" id="appFullName" required value="${escapeHtml(appState.profile.fullName)}" placeholder="e.g. Abebe Kebede" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-xs outline-none" />
               </div>
               <div class="grid grid-cols-2 gap-2.5">
                 <div>
                   <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Telegram Handle</label>
-                  <input type="text" id="appHandle" required value="${escapeHtml(appState.profile.handle)}" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-xs font-mono outline-none" />
+                  <input type="text" id="appHandle" required value="${escapeHtml(appState.profile.handle)}" placeholder="e.g. @username" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-xs font-mono outline-none" />
                 </div>
                 <div>
                   <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Phone (+251)</label>
-                  <input type="tel" id="appPhone" required value="${escapeHtml(appState.profile.phone)}" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-xs font-mono outline-none" />
+                  <input type="tel" id="appPhone" required value="${escapeHtml(appState.profile.phone)}" placeholder="e.g. +251 9XX XXX XXX" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-xs font-mono outline-none" />
                 </div>
               </div>
               <div>
                 <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">University / Organization</label>
-                <input type="text" id="appOrg" required value="${escapeHtml(appState.profile.organization)}" placeholder="e.g. Jimma University - JiT" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-xs outline-none" />
+                <input type="text" id="appOrg" required value="${escapeHtml(appState.profile.organization)}" placeholder="e.g. University, Company, or Independent" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-xs outline-none" />
               </div>
               <div>
                 <label class="block text-[11px] font-semibold kuri-text-secondary mb-1.5">Primary Builder Role</label>
@@ -709,7 +703,7 @@ function renderMiniAppEventDetailView(eventId) {
               </div>
               <div>
                 <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">GitHub or Portfolio URL</label>
-                <input type="url" id="appGithub" required value="${escapeHtml(appState.profile.github)}" placeholder="https://github.com/username" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-xs font-mono outline-none" />
+                <input type="url" id="appGithub" required value="${escapeHtml(appState.profile.github)}" placeholder="e.g. https://github.com/username" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-xs font-mono outline-none" />
               </div>
               ${
                 ev.type === 'run'
@@ -742,7 +736,7 @@ function renderMiniAppEventDetailView(eventId) {
                   <label class="text-[11px] font-semibold kuri-text-secondary">What do you want to build or learn?</label>
                   <span id="pitchCounter" class="text-[10px] font-mono text-zinc-500">0/200</span>
                 </div>
-                <textarea id="appPitch" maxlength="200" rows="2" oninput="updatePitchCounter()" placeholder="Briefly share your goal or project idea..." class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2 text-xs outline-none resize-none"></textarea>
+                <textarea id="appPitch" maxlength="200" rows="2" oninput="updatePitchCounter()" placeholder="Share what you are building or hoping to learn..." class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2 text-xs outline-none resize-none"></textarea>
               </div>
             </div>
 
@@ -860,13 +854,15 @@ function renderMiniAppPassesView() {
 }
 
 function renderMiniAppProfileView() {
+  const displayName = appState.profile.fullName || `${appState.tgUser?.first_name || 'Guest'} ${appState.tgUser?.last_name || 'Builder'}`.trim();
+  const displayHandle = appState.profile.handle || (appState.tgUser?.username ? `@${appState.tgUser.username}` : '@guest_builder');
   const initials =
-    appState.profile.fullName
+    displayName
       .split(' ')
       .map((n) => n[0])
       .join('')
       .slice(0, 2)
-      .toUpperCase() || 'KB';
+      .toUpperCase() || 'GB';
 
   return `
     <div class="space-y-5 fade-in">
@@ -874,16 +870,16 @@ function renderMiniAppProfileView() {
         <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#D20000] to-zinc-900 border border-red-500/30 flex items-center justify-center text-lg font-extrabold text-white shrink-0 overflow-hidden">
           ${
             appState.profile.photoUrl
-              ? `<img src="${escapeHtml(appState.profile.photoUrl)}" alt="${escapeHtml(appState.profile.fullName)}" class="w-full h-full object-cover" />`
+              ? `<img src="${escapeHtml(appState.profile.photoUrl)}" alt="${escapeHtml(displayName)}" class="w-full h-full object-cover" />`
               : initials
           }
         </div>
         <div class="min-w-0 flex-1">
           <div class="flex items-center gap-1.5">
-            <h1 class="text-base font-extrabold kuri-text-primary truncate">${escapeHtml(appState.profile.fullName)}</h1>
+            <h1 class="text-base font-extrabold kuri-text-primary truncate">${escapeHtml(displayName)}</h1>
             <i data-lucide="badge-check" class="w-4 h-4 text-[#D20000] dark:text-[#E10600] shrink-0"></i>
           </div>
-          <div class="text-xs font-mono kuri-text-secondary">${escapeHtml(appState.profile.handle)} • ID ${escapeHtml(appState.profile.tgId)}</div>
+          <div class="text-xs font-mono kuri-text-secondary">${escapeHtml(displayHandle)} • ID ${escapeHtml(appState.profile.tgId)}</div>
           <div class="text-[11px] text-zinc-500 mt-0.5 truncate">${escapeHtml(appState.profile.organization || 'Set your organization below')}</div>
         </div>
       </div>
@@ -897,15 +893,15 @@ function renderMiniAppProfileView() {
         <div class="space-y-3">
           <div>
             <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Full Name</label>
-            <input type="text" id="profName" value="${escapeHtml(appState.profile.fullName)}" required class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2 text-xs outline-none" />
+            <input type="text" id="profName" value="${escapeHtml(appState.profile.fullName)}" placeholder="e.g. Abebe Kebede" required class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2 text-xs outline-none" />
           </div>
           <div>
-            <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">University / Company</label>
-            <input type="text" id="profOrg" value="${escapeHtml(appState.profile.organization)}" placeholder="e.g. Jimma University - JiT" required class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2 text-xs outline-none" />
+            <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">University / Organization</label>
+            <input type="text" id="profOrg" value="${escapeHtml(appState.profile.organization)}" placeholder="e.g. University, Company, or Independent" required class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2 text-xs outline-none" />
           </div>
           <div>
             <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">GitHub / Portfolio URL</label>
-            <input type="url" id="profGithub" value="${escapeHtml(appState.profile.github)}" placeholder="https://github.com/username" required class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2 text-xs font-mono outline-none" />
+            <input type="url" id="profGithub" value="${escapeHtml(appState.profile.github)}" placeholder="e.g. https://github.com/username" required class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2 text-xs font-mono outline-none" />
           </div>
         </div>
 
@@ -916,21 +912,23 @@ function renderMiniAppProfileView() {
 }
 
 function syncMiniAppHeader() {
-  const firstName = appState.profile.fullName.trim().split(' ')[0] || 'Builder';
+  const displayName = appState.profile.fullName || `${appState.tgUser?.first_name || 'Guest'} ${appState.tgUser?.last_name || 'Builder'}`.trim();
+  const displayHandle = appState.profile.handle || (appState.tgUser?.username ? `@${appState.tgUser.username}` : '@guest_builder');
+  const firstName = displayName.split(' ')[0] || 'Guest';
   const initials =
-    appState.profile.fullName
+    displayName
       .split(' ')
       .map((n) => n[0])
       .join('')
       .slice(0, 2)
-      .toUpperCase() || 'KB';
+      .toUpperCase() || 'GB';
 
   const nameEl = document.getElementById('headerUserName');
   const handleEl = document.getElementById('headerUserHandle');
   const avatarEl = document.getElementById('headerAvatar');
 
   if (nameEl) nameEl.textContent = firstName;
-  if (handleEl) handleEl.textContent = appState.profile.handle;
+  if (handleEl) handleEl.textContent = displayHandle;
   if (avatarEl) {
     if (appState.profile.photoUrl) {
       avatarEl.innerHTML = `<img src="${escapeHtml(appState.profile.photoUrl)}" alt="${escapeHtml(firstName)}" class="w-full h-full object-cover" />`;
@@ -1224,6 +1222,8 @@ function submitApplication(e, eventId) {
   const newPass = {
     passId,
     tgId: appState.profile.tgId,
+    organizerId: ev.organizerId || 'super_admin',
+    organizerName: ev.organizerName || ev.organizer || 'Kuri Creatives & Events',
     eventId: ev.id,
     eventTitle: ev.title,
     dateDisplay: ev.dateDisplay,
@@ -1294,13 +1294,16 @@ function saveBuilderProfile(e) {
  * ========================================================================== */
 
 const adminState = {
-  auth: { authenticated: false, method: null, organizer: null },
+  auth: { authenticated: false, role: null, id: null, name: null, orgName: null },
+  authMode: 'signin',
+  authSuccessMsg: null,
   activeTab: 'events',
   customCommunities: [],
   customQuestions: [
     'I am an active university student or tech builder in Ethiopia',
     'I will bring a laptop or mobile device for the live session',
   ],
+  filterOrganizerId: 'ALL',
   filterEventId: 'ALL',
   filterStatus: 'ALL',
   scannerEventId: 'ALL',
@@ -1309,6 +1312,8 @@ const adminState = {
 
 function renderAdminSignInGate() {
   const isDark = document.documentElement.classList.contains('dark');
+  const isApply = adminState.authMode === 'apply';
+
   return `
     <div class="min-h-screen flex items-center justify-center px-4 py-12 relative overflow-hidden">
       <div class="absolute -top-12 left-1/2 -translate-x-1/2 w-80 h-80 bg-[#D20000]/10 dark:bg-[#C80000]/15 rounded-full blur-2xl pointer-events-none"></div>
@@ -1317,7 +1322,7 @@ function renderAdminSignInGate() {
         <i data-lucide="${isDark ? 'sun' : 'moon'}" id="themeToggleIcon" class="w-4 h-4"></i>
       </button>
 
-      <div class="w-full max-w-md kuri-card border rounded-3xl p-6 sm:p-8 space-y-6 shadow-2xl relative z-10 fade-in">
+      <div class="w-full max-w-md kuri-card border rounded-3xl p-6 sm:p-8 space-y-5 shadow-2xl relative z-10 fade-in">
         <div class="flex flex-col items-center text-center space-y-3">
           ${KURI_LOGO_IMG}
           <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#D20000]/10 dark:bg-[#C80000]/20 border border-[#D20000]/30 text-[10px] font-mono font-bold uppercase tracking-wider text-[#D20000] dark:text-[#E10600]">
@@ -1325,29 +1330,71 @@ function renderAdminSignInGate() {
             <span>ORGANIZER ACCESS</span>
           </div>
           <div>
-            <h1 class="text-xl font-extrabold tracking-tight kuri-text-primary">Organizer Sign In</h1>
-            <p class="text-xs kuri-text-secondary mt-1">Authenticate to publish events, review applicants, and run door check-in.</p>
+            <h1 class="text-xl font-extrabold tracking-tight kuri-text-primary">${isApply ? 'Apply as Event Organizer' : 'Organizer Sign In'}</h1>
+            <p class="text-xs kuri-text-secondary mt-1">${isApply ? 'Request host access for your club, community, or university.' : 'Sign in as Super Admin or approved Event Organizer.'}</p>
           </div>
         </div>
 
-        <form onsubmit="handleAdminLogin(event)" class="space-y-4">
-          <div>
-            <label class="block text-[11px] font-semibold kuri-text-secondary mb-1.5">Email or Username</label>
-            <input id="adminIdentifier" type="text" required placeholder="organizer@kuri.events" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3.5 py-2.5 text-base sm:text-xs outline-none" />
-          </div>
+        <!-- Auth Mode Switcher -->
+        <div class="grid grid-cols-2 gap-1.5 p-1 kuri-surface border rounded-xl">
+          <button type="button" onclick="setAdminAuthMode('signin')" class="py-2 rounded-lg text-xs font-bold transition ${!isApply ? 'bg-[#D20000] text-white' : 'kuri-text-secondary'}">Sign In</button>
+          <button type="button" onclick="setAdminAuthMode('apply')" class="py-2 rounded-lg text-xs font-bold transition ${isApply ? 'bg-[#D20000] text-white' : 'kuri-text-secondary'}">Apply as Organizer</button>
+        </div>
 
-          <div>
-            <label class="block text-[11px] font-semibold kuri-text-secondary mb-1.5">Organizer Passcode</label>
-            <input id="adminPasscode" type="password" required placeholder="Enter passcode" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3.5 py-2.5 text-base sm:text-xs font-mono outline-none" />
-          </div>
+        ${
+          adminState.authSuccessMsg
+            ? `<div class="text-xs text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 rounded-xl px-3.5 py-2.5">${escapeHtml(adminState.authSuccessMsg)}</div>`
+            : ''
+        }
 
-          <div id="adminAuthError" class="hidden text-xs text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900/60 rounded-xl px-3 py-2"></div>
+        ${
+          isApply
+            ? `
+          <form onsubmit="handleOrganizerApply(event)" class="space-y-3.5">
+            <div>
+              <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Full Name</label>
+              <input id="applyOrgFullName" type="text" required placeholder="e.g. Tech Community Lead" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3.5 py-2.5 text-base sm:text-xs outline-none" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Club / Organization Name</label>
+              <input id="applyOrgName" type="text" required placeholder="e.g. University Developer Club" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3.5 py-2.5 text-base sm:text-xs outline-none" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Telegram User ID (Numeric)</label>
+              <input id="applyOrgTgId" type="text" inputmode="numeric" required placeholder="e.g. 123456789" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3.5 py-2.5 text-base sm:text-xs font-mono outline-none" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Create Organizer Passcode</label>
+              <input id="applyOrgPasscode" type="password" minlength="6" required placeholder="Min 6 characters" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3.5 py-2.5 text-base sm:text-xs font-mono outline-none" />
+            </div>
+            <div id="adminAuthError" class="hidden text-xs text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900/60 rounded-xl px-3 py-2"></div>
+            <button type="submit" class="w-full py-3.5 min-h-[44px] rounded-xl bg-[#D20000] hover:bg-[#B91C1C] dark:hover:bg-[#E10600] text-white text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-2 transition active:scale-[0.98] shadow-md shadow-red-950/30">
+              <i data-lucide="user-plus" class="w-4 h-4"></i>
+              <span>Submit Organizer Application</span>
+            </button>
+          </form>
+        `
+            : `
+          <form onsubmit="handleAdminLogin(event)" class="space-y-4">
+            <div>
+              <label class="block text-[11px] font-semibold kuri-text-secondary mb-1.5">Name, Organization, or Telegram ID</label>
+              <input id="adminIdentifier" type="text" required placeholder="e.g. Tech Community Lead" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3.5 py-2.5 text-base sm:text-xs outline-none" />
+            </div>
 
-          <button type="submit" class="w-full py-3.5 min-h-[44px] rounded-xl bg-[#D20000] hover:bg-[#B91C1C] dark:hover:bg-[#E10600] text-white text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-2 transition active:scale-[0.98] shadow-md shadow-red-950/30">
-            <i data-lucide="log-in" class="w-4 h-4"></i>
-            <span>Sign In to Console</span>
-          </button>
-        </form>
+            <div>
+              <label class="block text-[11px] font-semibold kuri-text-secondary mb-1.5">Passcode</label>
+              <input id="adminPasscode" type="password" required placeholder="Enter organizer or super admin passcode" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3.5 py-2.5 text-base sm:text-xs font-mono outline-none" />
+            </div>
+
+            <div id="adminAuthError" class="hidden text-xs text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900/60 rounded-xl px-3 py-2"></div>
+
+            <button type="submit" class="w-full py-3.5 min-h-[44px] rounded-xl bg-[#D20000] hover:bg-[#B91C1C] dark:hover:bg-[#E10600] text-white text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-2 transition active:scale-[0.98] shadow-md shadow-red-950/30">
+              <i data-lucide="log-in" class="w-4 h-4"></i>
+              <span>Sign In to Console</span>
+            </button>
+          </form>
+        `
+        }
 
         <div class="pt-4 border-t border-zinc-200 dark:border-zinc-800 flex items-center justify-between text-[11px] kuri-text-secondary">
           <a href="index.html" class="hover:text-[#D20000] transition inline-flex items-center gap-1">
@@ -1361,8 +1408,28 @@ function renderAdminSignInGate() {
   `;
 }
 
-function renderAdminEventsTab() {
-  const events = getEvents();
+function getAdminScopeData() {
+  const isSuperAdmin = adminState.auth.role === 'SUPER_ADMIN';
+  const allEvents = getEvents();
+  const allApps = getApplications();
+
+  const visibleEvents = isSuperAdmin
+    ? allEvents
+    : allEvents.filter((e) => e.organizerId === adminState.auth.id);
+
+  const visibleApps = isSuperAdmin
+    ? allApps
+    : allApps.filter((a) => a.organizerId === adminState.auth.id);
+
+  return { isSuperAdmin, visibleEvents, visibleApps };
+}
+
+function renderAdminEventsTab(visibleEvents, isSuperAdmin) {
+  const organizers = getOrganizers();
+  const events =
+    isSuperAdmin && adminState.filterOrganizerId !== 'ALL'
+      ? visibleEvents.filter((e) => (e.organizerId || 'super_admin') === adminState.filterOrganizerId)
+      : visibleEvents;
 
   return `
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
@@ -1378,7 +1445,7 @@ function renderAdminEventsTab() {
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           <div class="sm:col-span-2">
             <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Event Title</label>
-            <input id="evTitle" type="text" required placeholder="e.g. AWS Student Builder Group: Jimma Kickoff" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none" />
+            <input id="evTitle" type="text" required placeholder="e.g. Cloud &amp; AI Builders Workshop" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none" />
           </div>
 
           <div>
@@ -1410,17 +1477,17 @@ function renderAdminEventsTab() {
 
           <div>
             <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Venue</label>
-            <input id="evVenue" type="text" required placeholder="e.g. JiT Main Auditorium" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none" />
+            <input id="evVenue" type="text" required placeholder="e.g. Main Auditorium, Addis Ababa" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none" />
           </div>
 
           <div>
             <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">City</label>
-            <input id="evCity" type="text" required placeholder="e.g. Jimma" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none" />
+            <input id="evCity" type="text" required placeholder="e.g. Addis Ababa" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none" />
           </div>
 
           <div>
             <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Perks / Prize Pool</label>
-            <input id="evPerks" type="text" required placeholder="e.g. AWS Cloud Credits + Swag" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none" />
+            <input id="evPerks" type="text" required placeholder="e.g. Cloud Credits + Certificates" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none" />
           </div>
 
           <div>
@@ -1515,13 +1582,29 @@ function renderAdminEventsTab() {
       </form>
 
       <div class="lg:col-span-5 min-w-0 w-full space-y-4">
-        <div class="flex items-center justify-between">
+        <div class="flex flex-wrap items-center justify-between gap-2">
           <h2 class="text-sm font-extrabold uppercase tracking-wider kuri-text-primary">Published Events (${events.length})</h2>
           <a href="app.html" target="_blank" class="text-xs font-semibold kuri-text-secondary hover:text-[#D20000] inline-flex items-center gap-1 transition">
             <span>Preview App</span>
             <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
           </a>
         </div>
+
+        ${
+          isSuperAdmin
+            ? `
+          <select onchange="setOrganizerFilter(this.value)" class="w-full kuri-input border rounded-xl px-3 py-2 text-base sm:text-xs outline-none">
+            <option value="ALL" ${adminState.filterOrganizerId === 'ALL' ? 'selected' : ''}>All Organizers</option>
+            <option value="super_admin" ${adminState.filterOrganizerId === 'super_admin' ? 'selected' : ''}>Kuri Platform HQ (Super Admin)</option>
+            ${organizers
+              .map(
+                (o) => `<option value="${escapeHtml(o.id)}" ${adminState.filterOrganizerId === o.id ? 'selected' : ''}>${escapeHtml(o.orgName)} (${escapeHtml(o.name)})</option>`
+              )
+              .join('')}
+          </select>
+        `
+            : ''
+        }
 
         ${
           events.length === 0
@@ -1536,20 +1619,23 @@ function renderAdminEventsTab() {
                 .map((ev) => {
                   const count = getEventApplicantCount(ev.id);
                   const isOpen = ev.status === 'OPEN';
+                  const isFeatured = Boolean(ev.featured);
                   return `
                   <div class="kuri-card border rounded-2xl p-4 space-y-3">
                     <div class="flex items-start justify-between gap-2">
                       <div class="min-w-0">
-                        <div class="flex flex-wrap items-center gap-2 mb-1">
+                        <div class="flex flex-wrap items-center gap-1.5 mb-1">
                           <span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
                             isOpen
                               ? 'bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/60'
                               : 'kuri-surface kuri-text-secondary border'
                           }">${escapeHtml(ev.status)}</span>
                           <span class="text-[10px] font-mono kuri-text-secondary">${escapeHtml(ev.category)}</span>
+                          ${isFeatured ? `<span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-[#D20000]/15 text-[#D20000] dark:text-[#E10600] border border-[#D20000]/30">FEATURED</span>` : ''}
                         </div>
                         <h3 class="text-sm font-bold kuri-text-primary break-words">${escapeHtml(ev.title)}</h3>
                         <div class="text-[11px] kuri-text-secondary mt-0.5">${escapeHtml(ev.dateDisplay)} • ${escapeHtml(ev.city || '')}</div>
+                        ${isSuperAdmin ? `<div class="text-[10px] font-mono kuri-text-secondary mt-1">Hosted by: <span class="kuri-text-primary font-semibold">${escapeHtml(ev.organizerName || ev.organizer || 'Kuri Platform HQ')}</span></div>` : ''}
                       </div>
                       <div class="text-right shrink-0">
                         <div class="text-sm font-extrabold font-mono kuri-text-primary">${count}/${escapeHtml(ev.capacity)}</div>
@@ -1557,10 +1643,15 @@ function renderAdminEventsTab() {
                       </div>
                     </div>
 
-                    <div class="flex items-center gap-2 pt-2 border-t border-zinc-200 dark:border-zinc-800">
+                    <div class="flex flex-wrap items-center gap-2 pt-2 border-t border-zinc-200 dark:border-zinc-800">
                       <button type="button" onclick="handleToggleEventStatus('${escapeHtml(ev.id)}')" class="flex-1 py-2.5 px-3 min-h-[44px] rounded-xl kuri-surface border text-xs font-semibold kuri-text-primary hover:opacity-85 transition">
-                        ${isOpen ? 'Close Applications' : 'Reopen Applications'}
+                        ${isOpen ? 'Close' : 'Reopen'}
                       </button>
+                      ${
+                        isSuperAdmin
+                          ? `<button type="button" onclick="handleToggleEventFeatured('${escapeHtml(ev.id)}')" class="py-2.5 px-3 min-h-[44px] rounded-xl kuri-surface border text-xs font-semibold ${isFeatured ? 'text-[#D20000] border-[#D20000]/40' : 'kuri-text-secondary'} hover:opacity-85 transition" title="Feature Event"><i data-lucide="star" class="w-4 h-4"></i></button>`
+                          : ''
+                      }
                       <button type="button" onclick="handleDeleteEvent('${escapeHtml(ev.id)}')" class="py-2.5 px-3.5 min-h-[44px] rounded-xl bg-red-50 dark:bg-red-950/40 hover:bg-red-100 dark:hover:bg-red-950 border border-red-200 dark:border-red-900/60 text-xs font-semibold text-red-600 dark:text-red-400 transition" title="Delete Event">
                         <i data-lucide="trash-2" class="w-4 h-4"></i>
                       </button>
@@ -1575,14 +1666,16 @@ function renderAdminEventsTab() {
   `;
 }
 
-function renderAdminApplicantsTab() {
-  const events = getEvents();
-  const allApps = getApplications();
+function renderAdminApplicantsTab(visibleEvents, visibleApps, isSuperAdmin) {
+  const organizers = getOrganizers();
+  const events = visibleEvents;
+  const allApps = visibleApps;
 
   const filtered = allApps.filter((app) => {
+    const matchOrg = !isSuperAdmin || adminState.filterOrganizerId === 'ALL' || (app.organizerId || 'super_admin') === adminState.filterOrganizerId;
     const matchEvent = adminState.filterEventId === 'ALL' || app.eventId === adminState.filterEventId;
     const matchStatus = adminState.filterStatus === 'ALL' || app.status === adminState.filterStatus;
-    return matchEvent && matchStatus;
+    return matchOrg && matchEvent && matchStatus;
   });
 
   const statusBadgeClass = (status) =>
@@ -1596,6 +1689,17 @@ function renderAdminApplicantsTab() {
     <div class="space-y-4 sm:space-y-5">
       <div class="kuri-surface border rounded-2xl p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div class="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2.5 w-full sm:w-auto">
+          ${
+            isSuperAdmin
+              ? `
+            <select onchange="setOrganizerFilter(this.value)" class="w-full sm:w-auto kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none">
+              <option value="ALL" ${adminState.filterOrganizerId === 'ALL' ? 'selected' : ''}>All Organizers</option>
+              <option value="super_admin" ${adminState.filterOrganizerId === 'super_admin' ? 'selected' : ''}>Kuri Platform HQ</option>
+              ${organizers.map((o) => `<option value="${escapeHtml(o.id)}" ${adminState.filterOrganizerId === o.id ? 'selected' : ''}>${escapeHtml(o.orgName)}</option>`).join('')}
+            </select>
+          `
+              : ''
+          }
           <select onchange="setApplicantEventFilter(this.value)" class="w-full sm:w-auto kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none">
             <option value="ALL" ${adminState.filterEventId === 'ALL' ? 'selected' : ''}>All Events</option>
             ${events.map((e) => `<option value="${escapeHtml(e.id)}" ${adminState.filterEventId === e.id ? 'selected' : ''}>${escapeHtml(e.title)}</option>`).join('')}
@@ -1715,9 +1819,9 @@ function renderAdminApplicantsTab() {
   `;
 }
 
-function renderAdminScannerTab() {
-  const events = getEvents();
-  const allApps = getApplications();
+function renderAdminScannerTab(visibleEvents, visibleApps) {
+  const events = visibleEvents;
+  const allApps = visibleApps;
   const confirmed = allApps.filter((a) => {
     const matchEv = adminState.scannerEventId === 'ALL' || a.eventId === adminState.scannerEventId;
     return matchEv && a.status === 'CONFIRMED';
@@ -1769,6 +1873,72 @@ function renderAdminScannerTab() {
   `;
 }
 
+function renderAdminOrganizersTab() {
+  const organizers = getOrganizers();
+  const allEvents = getEvents();
+
+  const orgBadgeClass = (st) =>
+    st === 'APPROVED'
+      ? 'bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/70'
+      : st === 'SUSPENDED'
+        ? 'bg-red-50 dark:bg-red-950 text-red-700 dark:text-red-400 border border-red-200 dark:border-red-800/70'
+        : 'bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800/70';
+
+  return `
+    <div class="space-y-4">
+      <div class="kuri-surface border rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div>
+          <h2 class="text-sm font-extrabold uppercase tracking-wider kuri-text-primary">Organizers &amp; Permissions (${organizers.length})</h2>
+          <p class="text-xs kuri-text-secondary">Approve, suspend, or remove partner hosts across the platform.</p>
+        </div>
+        <span class="text-[10px] font-mono uppercase tracking-wider text-[#D20000] dark:text-[#E10600]">Super Admin Only</span>
+      </div>
+
+      ${
+        organizers.length === 0
+          ? `
+        <div class="kuri-surface border rounded-2xl p-10 text-center space-y-2">
+          <i data-lucide="shield" class="w-7 h-7 text-zinc-500 mx-auto"></i>
+          <div class="text-sm font-bold kuri-text-primary">No Organizer Applications Yet</div>
+          <p class="text-xs kuri-text-secondary">Partner hosts can request access via "Apply as Organizer" on the Sign-In screen.</p>
+        </div>
+      `
+          : `
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          ${organizers
+            .map((org) => {
+              const evCount = allEvents.filter((e) => e.organizerId === org.id).length;
+              return `
+              <div class="kuri-card border rounded-2xl p-4 space-y-3">
+                <div class="flex items-start justify-between gap-2">
+                  <div class="min-w-0">
+                    <div class="text-sm font-extrabold kuri-text-primary truncate">${escapeHtml(org.orgName)}</div>
+                    <div class="text-xs kuri-text-secondary truncate">${escapeHtml(org.name)} • <span class="font-mono">TG ${escapeHtml(org.tgId)}</span></div>
+                  </div>
+                  <span class="px-2.5 py-1 rounded-full text-[10px] font-mono font-bold shrink-0 ${orgBadgeClass(org.status)}">${escapeHtml(org.status)}</span>
+                </div>
+
+                <div class="flex items-center justify-between text-xs kuri-surface border rounded-xl px-3 py-2">
+                  <span class="kuri-text-secondary">Published Events</span>
+                  <span class="font-mono font-bold kuri-text-primary">${evCount}</span>
+                </div>
+
+                <div class="grid grid-cols-3 gap-2">
+                  <button type="button" onclick="handleUpdateOrganizerStatus('${escapeHtml(org.id)}', 'APPROVED')" class="py-2 min-h-[44px] rounded-xl bg-emerald-50 dark:bg-emerald-600/20 hover:bg-emerald-100 dark:hover:bg-emerald-600/30 border border-emerald-200 dark:border-emerald-700/50 text-emerald-700 dark:text-emerald-300 text-xs font-bold transition">Approve</button>
+                  <button type="button" onclick="handleUpdateOrganizerStatus('${escapeHtml(org.id)}', 'SUSPENDED')" class="py-2 min-h-[44px] rounded-xl kuri-surface border kuri-text-secondary hover:opacity-85 text-xs font-bold transition">Suspend</button>
+                  <button type="button" onclick="handleDeleteOrganizer('${escapeHtml(org.id)}')" class="py-2 min-h-[44px] rounded-xl bg-red-50 dark:bg-red-950/40 hover:bg-red-100 dark:hover:bg-red-950 border border-red-200 dark:border-red-900/60 text-red-600 dark:text-red-400 text-xs font-bold transition">Delete</button>
+                </div>
+              </div>
+            `;
+            })
+            .join('')}
+        </div>
+      `
+      }
+    </div>
+  `;
+}
+
 function renderAdminApp() {
   const root = document.getElementById('adminRoot');
   if (!root) return;
@@ -1779,17 +1949,22 @@ function renderAdminApp() {
     return;
   }
 
+  const { isSuperAdmin, visibleEvents, visibleApps } = getAdminScopeData();
+
   const tabs = [
     { id: 'events', label: 'Publish & Manage', icon: 'calendar-plus' },
     { id: 'applicants', label: 'Applicant Queue', icon: 'users' },
     { id: 'scanner', label: 'Door Check-In', icon: 'scan-line' },
+    ...(isSuperAdmin ? [{ id: 'organizers', label: 'Organizers & Permissions', icon: 'shield' }] : []),
   ];
 
-  const allEvents = getEvents();
-  const allApps = getApplications();
-  const pendingCount = allApps.filter((a) => a.status === 'UNDER REVIEW').length;
-  const checkedInCount = allApps.filter((a) => a.checkedIn).length;
-  const orgInitials = String(adminState.auth.organizer || 'KO').slice(0, 2).toUpperCase();
+  if (!isSuperAdmin && adminState.activeTab === 'organizers') {
+    adminState.activeTab = 'events';
+  }
+
+  const pendingCount = visibleApps.filter((a) => a.status === 'UNDER REVIEW').length;
+  const checkedInCount = visibleApps.filter((a) => a.checkedIn).length;
+  const orgInitials = String(adminState.auth.name || adminState.auth.orgName || 'KO').slice(0, 2).toUpperCase();
   const isDark = document.documentElement.classList.contains('dark');
 
   root.innerHTML = `
@@ -1798,7 +1973,11 @@ function renderAdminApp() {
         <div class="max-w-6xl mx-auto px-3 py-2.5 sm:px-6 sm:h-16 flex items-center justify-between gap-2">
           <div class="flex items-center gap-2.5 min-w-0">
             <a href="index.html" class="flex items-center shrink-0">${KURI_LOGO_IMG}</a>
-            <span class="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#D20000]/10 dark:bg-[#C80000]/20 border border-[#D20000]/30 text-[10px] font-mono font-bold uppercase tracking-wider text-[#D20000] dark:text-[#E10600]">ORGANIZER CONSOLE</span>
+            <span class="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase tracking-wider ${
+              isSuperAdmin
+                ? 'bg-[#D20000]/10 dark:bg-[#C80000]/20 border border-[#D20000]/30 text-[#D20000] dark:text-[#E10600]'
+                : 'kuri-surface border kuri-text-secondary'
+            }">${isSuperAdmin ? 'SUPER ADMIN • GLOBAL ACCESS' : 'ORGANIZER • SCOPED ACCESS'}</span>
           </div>
 
           <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
@@ -1807,7 +1986,7 @@ function renderAdminApp() {
             </button>
             <div class="hidden sm:flex items-center gap-2 kuri-surface border pl-1.5 pr-3 py-1 rounded-full">
               <div class="w-6 h-6 rounded-full bg-gradient-to-br from-[#D20000] to-zinc-800 flex items-center justify-center text-[10px] font-bold text-white border border-red-500/30">${escapeHtml(orgInitials)}</div>
-              <span class="text-[11px] font-mono kuri-text-primary">${escapeHtml(adminState.auth.organizer)}</span>
+              <span class="text-[11px] font-mono kuri-text-primary">${escapeHtml(adminState.auth.orgName || adminState.auth.name)}</span>
             </div>
             <button type="button" onclick="handleAdminSignOut()" class="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-full kuri-surface border text-xs font-semibold kuri-text-primary hover:opacity-85 transition active:scale-95">
               <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
@@ -1817,22 +1996,32 @@ function renderAdminApp() {
         </div>
       </header>
 
-      <!-- Mobile Sticky Horizontal Scrollable Pill Tabs -->
-      <div class="md:hidden sticky top-[57px] z-20 kuri-header border-b px-3 py-2 overflow-x-auto no-scrollbar flex gap-2">
-        ${tabs
-          .map(
-            (t) => `
-          <button type="button" onclick="switchAdminTab('${t.id}')" class="inline-flex items-center gap-1.5 px-3.5 min-h-[44px] rounded-full text-xs font-bold whitespace-nowrap shrink-0 transition active:scale-95 ${
-            adminState.activeTab === t.id
-              ? 'bg-[#D20000] text-white shadow-md shadow-red-950/30'
+      <!-- Mobile Role Badge + Sticky Horizontal Scrollable Pill Tabs -->
+      <div class="md:hidden sticky top-[57px] z-20 kuri-header border-b px-3 py-2 space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[9px] font-mono font-bold uppercase tracking-wider ${
+            isSuperAdmin
+              ? 'bg-[#D20000]/10 dark:bg-[#C80000]/20 border border-[#D20000]/30 text-[#D20000] dark:text-[#E10600]'
               : 'kuri-surface border kuri-text-secondary'
-          }">
-            <i data-lucide="${t.icon}" class="w-4 h-4"></i>
-            <span>${t.label}</span>
-          </button>
-        `
-          )
-          .join('')}
+          }">${isSuperAdmin ? 'SUPER ADMIN • GLOBAL ACCESS' : 'ORGANIZER • SCOPED ACCESS'}</span>
+          <span class="text-[10px] font-mono kuri-text-secondary truncate ml-2">${escapeHtml(adminState.auth.orgName || adminState.auth.name)}</span>
+        </div>
+        <div class="overflow-x-auto no-scrollbar flex gap-2">
+          ${tabs
+            .map(
+              (t) => `
+            <button type="button" onclick="switchAdminTab('${t.id}')" class="inline-flex items-center gap-1.5 px-3.5 min-h-[44px] rounded-full text-xs font-bold whitespace-nowrap shrink-0 transition active:scale-95 ${
+              adminState.activeTab === t.id
+                ? 'bg-[#D20000] text-white shadow-md shadow-red-950/30'
+                : 'kuri-surface border kuri-text-secondary'
+            }">
+              <i data-lucide="${t.icon}" class="w-4 h-4"></i>
+              <span>${t.label}</span>
+            </button>
+          `
+            )
+            .join('')}
+        </div>
       </div>
 
       <div class="max-w-6xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-5 sm:space-y-6 flex-1">
@@ -1840,11 +2029,11 @@ function renderAdminApp() {
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-4">
           <div class="kuri-card border rounded-xl p-3 sm:p-3.5">
             <div class="text-[10px] font-mono text-zinc-500 uppercase tracking-wider">Total Events</div>
-            <div class="text-xl font-extrabold font-mono kuri-text-primary mt-0.5">${allEvents.length}</div>
+            <div class="text-xl font-extrabold font-mono kuri-text-primary mt-0.5">${visibleEvents.length}</div>
           </div>
           <div class="kuri-card border rounded-xl p-3 sm:p-3.5">
             <div class="text-[10px] font-mono text-zinc-500 uppercase tracking-wider">Total Applicants</div>
-            <div class="text-xl font-extrabold font-mono kuri-text-primary mt-0.5">${allApps.length}</div>
+            <div class="text-xl font-extrabold font-mono kuri-text-primary mt-0.5">${visibleApps.length}</div>
           </div>
           <div class="kuri-card border rounded-xl p-3 sm:p-3.5">
             <div class="text-[10px] font-mono text-zinc-500 uppercase tracking-wider">Pending Review</div>
@@ -1876,16 +2065,48 @@ function renderAdminApp() {
 
         ${
           adminState.activeTab === 'events'
-            ? renderAdminEventsTab()
+            ? renderAdminEventsTab(visibleEvents, isSuperAdmin)
             : adminState.activeTab === 'applicants'
-              ? renderAdminApplicantsTab()
-              : renderAdminScannerTab()
+              ? renderAdminApplicantsTab(visibleEvents, visibleApps, isSuperAdmin)
+              : adminState.activeTab === 'organizers' && isSuperAdmin
+                ? renderAdminOrganizersTab()
+                : renderAdminScannerTab(visibleEvents, visibleApps)
         }
       </div>
     </div>
   `;
 
   if (window.lucide) window.lucide.createIcons();
+}
+
+function setAdminAuthMode(mode) {
+  adminState.authMode = mode;
+  adminState.authSuccessMsg = null;
+  renderAdminApp();
+}
+
+function handleOrganizerApply(e) {
+  e.preventDefault();
+  const name = document.getElementById('applyOrgFullName')?.value;
+  const orgName = document.getElementById('applyOrgName')?.value;
+  const tgId = document.getElementById('applyOrgTgId')?.value;
+  const passcode = document.getElementById('applyOrgPasscode')?.value;
+  const errEl = document.getElementById('adminAuthError');
+
+  const res = window.KuriAdminAuth.applyAsOrganizer({ name, orgName, tgId, passcode });
+  if (!res.ok) {
+    hapticNotification('error');
+    if (errEl) {
+      errEl.textContent = res.error;
+      errEl.classList.remove('hidden');
+    }
+    return;
+  }
+
+  hapticNotification('success');
+  adminState.authMode = 'signin';
+  adminState.authSuccessMsg = `Application submitted for ${res.organizer.orgName} (PENDING). A Super Admin must approve your account before you can sign in.`;
+  renderAdminApp();
 }
 
 function handleAdminLogin(e) {
@@ -1905,14 +2126,19 @@ function handleAdminLogin(e) {
   }
 
   hapticNotification('success');
-  adminState.auth = { authenticated: true, method: 'passcode', organizer: res.organizer };
+  adminState.auth = res.user;
+  adminState.authSuccessMsg = null;
+  adminState.filterOrganizerId = 'ALL';
+  adminState.filterEventId = 'ALL';
+  adminState.scannerEventId = 'ALL';
   renderAdminApp();
-  showToast(`Signed in as ${res.organizer}`, 'adminToast', 'adminToastText');
+  showToast(`Signed in as ${res.user.orgName || res.user.name}`, 'adminToast', 'adminToastText');
 }
 
 function handleAdminSignOut() {
   window.KuriAdminAuth.signOutOrganizer();
-  adminState.auth = { authenticated: false, method: null, organizer: null };
+  adminState.auth = { authenticated: false, role: null, id: null, name: null, orgName: null };
+  adminState.activeTab = 'events';
   renderAdminApp();
 }
 
@@ -1958,6 +2184,12 @@ function removeCustomQuestion(idx) {
 
 function handlePublishEvent(e) {
   e.preventDefault();
+  if (!adminState.auth.authenticated || (adminState.auth.role !== 'SUPER_ADMIN' && adminState.auth.status !== 'APPROVED')) {
+    hapticNotification('error');
+    showToast('Your organizer account is not approved to publish events', 'adminToast', 'adminToastText');
+    return;
+  }
+
   const title = document.getElementById('evTitle').value.trim();
   const category = document.getElementById('evCategory').value;
   const type = document.getElementById('evType').value;
@@ -2007,7 +2239,10 @@ function handlePublishEvent(e) {
     dateDisplay: formatDateDisplay(dateISO),
     venue,
     city,
-    organizer: 'Kuri Creatives & Events',
+    organizer: adminState.auth.orgName || adminState.auth.name || 'Kuri Creatives & Events',
+    organizerId: adminState.auth.id || 'super_admin',
+    organizerName: adminState.auth.orgName || adminState.auth.name || 'Kuri Platform HQ',
+    featured: false,
     capacity,
     prizeOrPerk,
     approvalMode,
@@ -2029,9 +2264,40 @@ function handleToggleEventStatus(eventId) {
   }
 }
 
+function handleToggleEventFeatured(eventId) {
+  if (adminState.auth.role !== 'SUPER_ADMIN') return;
+  const updated = toggleEventFeatured(eventId);
+  if (updated) {
+    showToast(updated.featured ? 'Event featured' : 'Event unfeatured', 'adminToast', 'adminToastText');
+    renderAdminApp();
+  }
+}
+
 function handleDeleteEvent(eventId) {
   deleteEvent(eventId);
   showToast('Event deleted', 'adminToast', 'adminToastText');
+  renderAdminApp();
+}
+
+function setOrganizerFilter(val) {
+  adminState.filterOrganizerId = val;
+  renderAdminApp();
+}
+
+function handleUpdateOrganizerStatus(orgId, status) {
+  if (adminState.auth.role !== 'SUPER_ADMIN') return;
+  const updated = updateOrganizerStatus(orgId, status);
+  if (updated) {
+    hapticNotification(status === 'APPROVED' ? 'success' : 'warning');
+    showToast(`${updated.orgName} marked ${status}`, 'adminToast', 'adminToastText');
+    renderAdminApp();
+  }
+}
+
+function handleDeleteOrganizer(orgId) {
+  if (adminState.auth.role !== 'SUPER_ADMIN') return;
+  deleteOrganizer(orgId);
+  showToast('Organizer removed', 'adminToast', 'adminToastText');
   renderAdminApp();
 }
 
@@ -2053,15 +2319,16 @@ function handleUpdateAppStatus(passId, status) {
 }
 
 function exportApplicantsCsv() {
-  const apps = getApplications();
+  const { visibleApps } = getAdminScopeData();
+  const apps = visibleApps;
   if (apps.length === 0) {
     showToast('No applications to export', 'adminToast', 'adminToastText');
     return;
   }
 
-  const headers = ['PassID', 'TG_ID', 'Event', 'Name', 'Handle', 'Phone', 'Organization', 'Role', 'SquadCode', 'Status', 'CheckedIn'];
+  const headers = ['PassID', 'TG_ID', 'Organizer', 'Event', 'Name', 'Handle', 'Phone', 'Organization', 'Role', 'SquadCode', 'Status', 'CheckedIn'];
   const rows = apps.map((a) =>
-    [a.passId, a.tgId, a.eventTitle, a.attendeeName, a.handle, a.phone, a.organization, a.role, a.squadCode || '', a.status, a.checkedIn ? 'YES' : 'NO']
+    [a.passId, a.tgId, a.organizerName || '', a.eventTitle, a.attendeeName, a.handle, a.phone, a.organization, a.role, a.squadCode || '', a.status, a.checkedIn ? 'YES' : 'NO']
       .map((cell) => `"${String(cell ?? '').replaceAll('"', '""')}"`)
       .join(',')
   );
@@ -2099,10 +2366,11 @@ function processAdminCheckIn(rawInput) {
     }
   }
 
-  const app = getApplications().find((a) => a.passId.toUpperCase() === targetId);
+  const { visibleApps } = getAdminScopeData();
+  const app = visibleApps.find((a) => a.passId.toUpperCase() === targetId);
   if (!app) {
     hapticNotification('error');
-    adminState.lastScanResult = { ok: false, message: `Pass "${targetId}" not found.` };
+    adminState.lastScanResult = { ok: false, message: `Pass "${targetId}" not found in your scope.` };
     renderAdminApp();
     return;
   }
@@ -2218,6 +2486,8 @@ Object.assign(window, {
   sharePassInvite,
   saveBuilderProfile,
   showToast,
+  setAdminAuthMode,
+  handleOrganizerApply,
   handleAdminLogin,
   handleAdminSignOut,
   switchAdminTab,
@@ -2227,7 +2497,11 @@ Object.assign(window, {
   removeCustomQuestion,
   handlePublishEvent,
   handleToggleEventStatus,
+  handleToggleEventFeatured,
   handleDeleteEvent,
+  setOrganizerFilter,
+  handleUpdateOrganizerStatus,
+  handleDeleteOrganizer,
   setApplicantEventFilter,
   setApplicantStatusFilter,
   handleUpdateAppStatus,

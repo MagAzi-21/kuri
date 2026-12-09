@@ -30,14 +30,9 @@
           },
           colors: {
             kuri: {
-              bg: '#000000',
-              surface: '#111113',
-              card: '#18181B',
-              border: '#27272A',
               red: '#D20000',
               crimson: '#C80000',
               bright: '#E10600',
-              muted: '#A1A1AA',
             },
           },
         },
@@ -47,31 +42,31 @@
 
   <link rel="stylesheet" href="css/styles.css" />
 </head>
-<body class="bg-black text-white font-sans antialiased selection:bg-[#C80000] selection:text-white">
+<body class="font-sans antialiased selection:bg-[#D20000] selection:text-white">
 
   <!-- Sticky Top Bar -->
-  <header class="sticky top-0 z-40 bg-black/95 backdrop-blur-md border-b border-zinc-900">
+  <header class="sticky top-0 z-40 kuri-header border-b transition-colors">
     <div class="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-      <a href="#top" class="flex items-center gap-2.5 shrink-0">
-        <svg width="132" height="32" viewBox="0 0 264 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="Kuri Creatives and Events">
-          <path d="M8 14C8 10.6863 10.6863 8 14 8C16.4 8 18.55 9.42 19.48 11.63L26.5 28.2L44.2 10.2C45.7 8.7 47.7 7.8 49.8 7.8H56C59.3137 7.8 62 10.4863 62 13.8V24.5C62 27.8137 59.3137 30.5 56 30.5H36.8L58.9 43.2C60.8 44.3 62 46.3 62 48.5V52C62 55.3137 59.3137 58 56 58H48.5C46.3 58 44.2 56.9 43 55.1L27 32.5V52C27 55.3137 24.3137 58 21 58H14C10.6863 58 8 55.3137 8 52V14Z" fill="#D20000"/>
-          <text x="74" y="42" fill="#FFFFFF" font-family="'Plus Jakarta Sans', sans-serif" font-weight="800" font-size="37" letter-spacing="-1.5">kuri</text>
-          <text x="76" y="55" fill="#A1A1AA" font-family="'Plus Jakarta Sans', sans-serif" font-weight="600" font-size="8.2" letter-spacing="1.8">CREATIVES AND EVENTS</text>
-        </svg>
+      <a href="#top" class="flex items-center shrink-0">
+        <img src="assets/darkmode-logo.png" alt="Kuri Creatives and Events" class="logo-dark kuri-logo-img" />
+        <img src="assets/main-logo.png" alt="Kuri Creatives and Events" class="logo-light kuri-logo-img" />
       </a>
 
-      <nav class="hidden md:flex items-center gap-7 text-xs font-semibold text-zinc-400">
-        <a href="#events" class="hover:text-white transition">Events</a>
-        <a href="#about" class="hover:text-white transition">About</a>
-        <a href="#ecosystem" class="hover:text-white transition">Ecosystem</a>
+      <nav class="hidden md:flex items-center gap-7 text-xs font-semibold kuri-text-secondary">
+        <a href="#events" class="hover:text-[#D20000] transition">Events</a>
+        <a href="#about" class="hover:text-[#D20000] transition">About</a>
+        <a href="#ecosystem" class="hover:text-[#D20000] transition">Ecosystem</a>
       </nav>
 
       <div class="flex items-center gap-2">
-        <a href="admin.html" class="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-zinc-800 bg-zinc-900/90 hover:bg-zinc-800 text-xs font-semibold text-zinc-200 transition active:scale-95">
-          <i data-lucide="shield" class="w-3.5 h-3.5 text-[#E10600]"></i>
+        <button id="themeToggleBtn" onclick="toggleTheme()" aria-label="Toggle theme" title="Switch Light / Dark Mode" class="w-9 h-9 rounded-full kuri-surface border flex items-center justify-center kuri-text-secondary hover:text-[#D20000] transition active:scale-95">
+          <i data-lucide="sun" id="themeToggleIcon" class="w-4 h-4"></i>
+        </button>
+        <a href="admin.html" class="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border kuri-surface text-xs font-semibold kuri-text-primary hover:opacity-85 transition active:scale-95">
+          <i data-lucide="shield" class="w-3.5 h-3.5 text-[#D20000]"></i>
           <span>Organizer Sign In</span>
         </a>
-        <a href="app.html" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#C80000] hover:bg-[#E10600] text-xs font-bold text-white transition shadow-md shadow-red-950/50 active:scale-95">
+        <a href="app.html" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#D20000] hover:bg-[#B91C1C] dark:hover:bg-[#E10600] text-xs font-bold text-white transition shadow-md shadow-red-950/30 active:scale-95">
           <i data-lucide="smartphone" class="w-3.5 h-3.5"></i>
           <span>Applicant App</span>
         </a>
@@ -79,35 +74,35 @@
     </div>
   </header>
 
-  <main id="top" class="bg-black">
+  <main id="top">
     <!-- Hero Section -->
-    <section class="relative overflow-hidden border-b border-zinc-900">
-      <div class="absolute -right-8 -top-8 w-80 h-80 bg-[#C80000]/15 rounded-full blur-2xl pointer-events-none"></div>
-      <div class="absolute left-1/4 -bottom-16 w-72 h-72 bg-[#C80000]/10 rounded-full blur-2xl pointer-events-none"></div>
+    <section class="relative overflow-hidden border-b border-zinc-200 dark:border-zinc-900">
+      <div class="absolute -right-8 -top-8 w-80 h-80 bg-[#D20000]/10 dark:bg-[#C80000]/15 rounded-full blur-2xl pointer-events-none"></div>
+      <div class="absolute left-1/4 -bottom-16 w-72 h-72 bg-[#D20000]/5 dark:bg-[#C80000]/10 rounded-full blur-2xl pointer-events-none"></div>
 
       <div class="max-w-6xl mx-auto px-4 sm:px-6 py-16 sm:py-24 relative z-10">
         <div class="max-w-3xl space-y-6">
-          <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#111113] border border-[#27272A] text-[10px] font-mono uppercase tracking-wider text-zinc-300">
-            <span class="w-2 h-2 rounded-full bg-[#E10600]"></span>
+          <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full kuri-surface border text-[10px] font-mono uppercase tracking-wider kuri-text-secondary">
+            <span class="w-2 h-2 rounded-full bg-[#D20000]"></span>
             <span>KURI CREATIVES &amp; EVENTS • ETHIOPIA</span>
           </div>
 
-          <h1 class="text-3xl sm:text-5xl font-extrabold tracking-tight leading-[1.1] text-white">
+          <h1 class="text-3xl sm:text-5xl font-extrabold tracking-tight leading-[1.1] kuri-text-primary">
             Engineering Ethiopia&rsquo;s Next Wave of
-            <span class="text-[#E10600]">Tech Events, Hackathons &amp; Creative Runs</span>
+            <span class="text-[#D20000] dark:text-[#E10600]">Tech Events, Hackathons &amp; Creative Runs</span>
           </h1>
 
-          <p class="text-sm sm:text-base text-zinc-400 leading-relaxed max-w-2xl">
+          <p class="text-sm sm:text-base kuri-text-secondary leading-relaxed max-w-2xl">
             From university cloud labs in Jimma to 48-hour product sprints in Addis Ababa, Kuri Creatives &amp; Events designs high-signal builder gatherings with verified Telegram onboarding and QR check-in passes.
           </p>
 
           <div class="flex flex-wrap items-center gap-3 pt-2">
-            <a href="app.html" class="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#C80000] hover:bg-[#E10600] text-white text-xs sm:text-sm font-bold transition shadow-md shadow-red-950/50 active:scale-[0.98]">
+            <a href="app.html" class="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#D20000] hover:bg-[#B91C1C] dark:hover:bg-[#E10600] text-white text-xs sm:text-sm font-bold transition shadow-md shadow-red-950/30 active:scale-[0.98]">
               <span>Open Applicant App</span>
               <i data-lucide="arrow-right" class="w-4 h-4"></i>
             </a>
-            <a href="https://t.me/KuriCreatives" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#18181B] hover:bg-zinc-800/80 border border-[#27272A] text-zinc-200 text-xs sm:text-sm font-semibold transition active:scale-[0.98]">
-              <i data-lucide="send" class="w-4 h-4 text-[#E10600]"></i>
+            <a href="https://t.me/KuriCreatives" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-2 px-5 py-3 rounded-xl kuri-card border kuri-text-primary text-xs sm:text-sm font-semibold hover:opacity-85 transition active:scale-[0.98]">
+              <i data-lucide="send" class="w-4 h-4 text-[#D20000]"></i>
               <span>Join @KuriCreatives</span>
             </a>
           </div>
@@ -119,10 +114,10 @@
     <section id="events" class="max-w-6xl mx-auto px-4 sm:px-6 py-14 sm:py-20 space-y-8">
       <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <div class="text-[10px] font-mono uppercase tracking-wider text-[#E10600] mb-1">Live Cohorts &amp; Gatherings</div>
-          <h2 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">Open Calls for Applications</h2>
+          <div class="text-[10px] font-mono uppercase tracking-wider text-[#D20000] dark:text-[#E10600] mb-1">Live Cohorts &amp; Gatherings</div>
+          <h2 class="text-2xl sm:text-3xl font-extrabold tracking-tight kuri-text-primary">Open Calls for Applications</h2>
         </div>
-        <a href="app.html" class="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-400 hover:text-white transition">
+        <a href="app.html" class="inline-flex items-center gap-1.5 text-xs font-semibold kuri-text-secondary hover:text-[#D20000] transition">
           <span>Launch Mini App</span>
           <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
         </a>
@@ -133,34 +128,34 @@
     </section>
 
     <!-- About Section -->
-    <section id="about" class="border-t border-zinc-900 bg-[#0c0c0e]">
+    <section id="about" class="border-t border-zinc-200 dark:border-zinc-900 kuri-surface">
       <div class="max-w-6xl mx-auto px-4 sm:px-6 py-14 sm:py-20 grid md:grid-cols-3 gap-6">
-        <div class="bg-[#18181B] border border-[#27272A] rounded-2xl p-6 space-y-3">
-          <div class="w-10 h-10 rounded-xl bg-[#C80000]/15 border border-[#C80000]/30 flex items-center justify-center text-[#E10600]">
+        <div class="kuri-card border rounded-2xl p-6 space-y-3">
+          <div class="w-10 h-10 rounded-xl bg-[#D20000]/10 dark:bg-[#C80000]/15 border border-[#D20000]/25 dark:border-[#C80000]/30 flex items-center justify-center text-[#D20000] dark:text-[#E10600]">
             <i data-lucide="terminal" class="w-5 h-5"></i>
           </div>
-          <h3 class="text-base font-extrabold tracking-tight text-white">Build Runs &amp; Hackathons</h3>
-          <p class="text-xs text-zinc-400 leading-relaxed">
+          <h3 class="text-base font-extrabold tracking-tight kuri-text-primary">Build Runs &amp; Hackathons</h3>
+          <p class="text-xs kuri-text-secondary leading-relaxed">
             Focused 48-hour engineering sprints where student and early-career squads ship working software with mentorship and cloud credits.
           </p>
         </div>
 
-        <div class="bg-[#18181B] border border-[#27272A] rounded-2xl p-6 space-y-3">
-          <div class="w-10 h-10 rounded-xl bg-[#C80000]/15 border border-[#C80000]/30 flex items-center justify-center text-[#E10600]">
+        <div class="kuri-card border rounded-2xl p-6 space-y-3">
+          <div class="w-10 h-10 rounded-xl bg-[#D20000]/10 dark:bg-[#C80000]/15 border border-[#D20000]/25 dark:border-[#C80000]/30 flex items-center justify-center text-[#D20000] dark:text-[#E10600]">
             <i data-lucide="shield-check" class="w-5 h-5"></i>
           </div>
-          <h3 class="text-base font-extrabold tracking-tight text-white">Verified Telegram Onboarding</h3>
-          <p class="text-xs text-zinc-400 leading-relaxed">
+          <h3 class="text-base font-extrabold tracking-tight kuri-text-primary">Verified Telegram Onboarding</h3>
+          <p class="text-xs kuri-text-secondary leading-relaxed">
             Seamless Telegram Mini App registration with community verification, squad codes, and instant scannable door passes.
           </p>
         </div>
 
-        <div class="bg-[#18181B] border border-[#27272A] rounded-2xl p-6 space-y-3">
-          <div class="w-10 h-10 rounded-xl bg-[#C80000]/15 border border-[#C80000]/30 flex items-center justify-center text-[#E10600]">
+        <div class="kuri-card border rounded-2xl p-6 space-y-3">
+          <div class="w-10 h-10 rounded-xl bg-[#D20000]/10 dark:bg-[#C80000]/15 border border-[#D20000]/25 dark:border-[#C80000]/30 flex items-center justify-center text-[#D20000] dark:text-[#E10600]">
             <i data-lucide="sparkles" class="w-5 h-5"></i>
           </div>
-          <h3 class="text-base font-extrabold tracking-tight text-white">Creative &amp; Design Labs</h3>
-          <p class="text-xs text-zinc-400 leading-relaxed">
+          <h3 class="text-base font-extrabold tracking-tight kuri-text-primary">Creative &amp; Design Labs</h3>
+          <p class="text-xs kuri-text-secondary leading-relaxed">
             Hands-on workshops bridging UI/UX systems, motion engineering, and production cloud architecture across Ethiopian campuses.
           </p>
         </div>
@@ -168,26 +163,26 @@
     </section>
 
     <!-- Collaborators Strip -->
-    <section id="ecosystem" class="border-t border-zinc-900">
+    <section id="ecosystem" class="border-t border-zinc-200 dark:border-zinc-900">
       <div class="max-w-6xl mx-auto px-4 sm:px-6 py-12 space-y-6">
         <div class="text-center">
-          <div class="text-[10px] font-mono uppercase tracking-wider text-zinc-500">Ecosystem &amp; Collaborators</div>
+          <div class="text-[10px] font-mono uppercase tracking-wider kuri-text-secondary">Ecosystem &amp; Collaborators</div>
         </div>
         <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
-          <div class="bg-[#18181B] border border-[#27272A] rounded-2xl px-4 py-3.5 flex items-center gap-2.5 text-xs font-semibold text-zinc-300">
-            <i data-lucide="cloud" class="w-4 h-4 text-[#E10600] shrink-0"></i>
+          <div class="kuri-card border rounded-2xl px-4 py-3.5 flex items-center gap-2.5 text-xs font-semibold kuri-text-primary">
+            <i data-lucide="cloud" class="w-4 h-4 text-[#D20000] shrink-0"></i>
             <span>AWS Student Builder Group Jimma</span>
           </div>
-          <div class="bg-[#18181B] border border-[#27272A] rounded-2xl px-4 py-3.5 flex items-center gap-2.5 text-xs font-semibold text-zinc-300">
-            <i data-lucide="cpu" class="w-4 h-4 text-[#E10600] shrink-0"></i>
+          <div class="kuri-card border rounded-2xl px-4 py-3.5 flex items-center gap-2.5 text-xs font-semibold kuri-text-primary">
+            <i data-lucide="cpu" class="w-4 h-4 text-[#D20000] shrink-0"></i>
             <span>SPEC</span>
           </div>
-          <div class="bg-[#18181B] border border-[#27272A] rounded-2xl px-4 py-3.5 flex items-center gap-2.5 text-xs font-semibold text-zinc-300">
-            <i data-lucide="graduation-cap" class="w-4 h-4 text-[#E10600] shrink-0"></i>
+          <div class="kuri-card border rounded-2xl px-4 py-3.5 flex items-center gap-2.5 text-xs font-semibold kuri-text-primary">
+            <i data-lucide="graduation-cap" class="w-4 h-4 text-[#D20000] shrink-0"></i>
             <span>Jimma Institute of Technology</span>
           </div>
-          <div class="bg-[#18181B] border border-[#27272A] rounded-2xl px-4 py-3.5 flex items-center gap-2.5 text-xs font-semibold text-zinc-300">
-            <i data-lucide="layers" class="w-4 h-4 text-[#E10600] shrink-0"></i>
+          <div class="kuri-card border rounded-2xl px-4 py-3.5 flex items-center gap-2.5 text-xs font-semibold kuri-text-primary">
+            <i data-lucide="layers" class="w-4 h-4 text-[#D20000] shrink-0"></i>
             <span>Creative Hub</span>
           </div>
         </div>
@@ -196,17 +191,17 @@
   </main>
 
   <!-- Footer -->
-  <footer class="border-t border-zinc-900 bg-[#0c0c0e]">
-    <div class="max-w-6xl mx-auto px-4 sm:px-6 py-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-zinc-500">
+  <footer class="border-t border-zinc-200 dark:border-zinc-900 kuri-surface">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 py-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs kuri-text-secondary">
       <div class="flex items-center gap-2">
-        <span class="font-bold text-zinc-300">Kuri Creatives &amp; Events</span>
+        <span class="font-bold kuri-text-primary">Kuri Creatives &amp; Events</span>
         <span>•</span>
         <span class="font-mono text-[10px] uppercase tracking-wider">kuri-beta</span>
       </div>
       <div class="flex items-center gap-5">
-        <a href="https://t.me/KuriCreatives" target="_blank" rel="noopener noreferrer" class="hover:text-white transition">@KuriCreatives</a>
-        <a href="app.html" class="hover:text-white transition">Applicant App</a>
-        <a href="admin.html" class="hover:text-zinc-300 transition font-mono">Organizer Portal</a>
+        <a href="https://t.me/KuriCreatives" target="_blank" rel="noopener noreferrer" class="hover:text-[#D20000] transition">@KuriCreatives</a>
+        <a href="app.html" class="hover:text-[#D20000] transition">Applicant App</a>
+        <a href="admin.html" class="hover:text-[#D20000] transition font-mono">Organizer Portal</a>
       </div>
     </div>
   </footer>

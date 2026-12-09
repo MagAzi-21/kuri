@@ -1,3 +1,32 @@
+:root,
+html.light {
+  --bg-canvas: #FAFAFA;
+  --bg-header: rgba(255, 255, 255, 0.95);
+  --bg-surface: #F4F4F5;
+  --bg-card: #FFFFFF;
+  --bg-input: #FFFFFF;
+  --border-color: #E4E4E7;
+  --text-primary: #09090B;
+  --text-secondary: #52525B;
+  --brand-red: #D20000;
+  --brand-red-hover: #B91C1C;
+  --shell-shadow: 0 25px 60px -15px rgba(0, 0, 0, 0.14), 0 0 0 1px rgba(0, 0, 0, 0.05);
+}
+
+html.dark {
+  --bg-canvas: #000000;
+  --bg-header: rgba(12, 12, 14, 0.95);
+  --bg-surface: #111113;
+  --bg-card: #18181B;
+  --bg-input: #000000;
+  --border-color: #27272A;
+  --text-primary: #FFFFFF;
+  --text-secondary: #A1A1AA;
+  --brand-red: #D20000;
+  --brand-red-hover: #E10600;
+  --shell-shadow: 0 25px 70px -15px rgba(200, 0, 0, 0.14), 0 0 0 1px rgba(255, 255, 255, 0.04);
+}
+
 * {
   box-sizing: border-box;
   -webkit-tap-highlight-color: transparent;
@@ -5,33 +34,91 @@
 
 html,
 body {
-  background-color: #000000;
-  color: #ffffff;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
   font-family: 'Plus Jakarta Sans', sans-serif;
   margin: 0;
   padding: 0;
   width: 100%;
   min-height: 100dvh;
   overflow-x: hidden;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+/* Semantic Theme Utilities */
+.kuri-header {
+  background-color: var(--bg-header);
+  border-color: var(--border-color);
+  backdrop-filter: blur(12px);
+}
+
+.kuri-surface {
+  background-color: var(--bg-surface);
+  border-color: var(--border-color);
+}
+
+.kuri-card {
+  background-color: var(--bg-card);
+  border-color: var(--border-color);
+}
+
+.kuri-input {
+  background-color: var(--bg-input);
+  border-color: var(--border-color);
+  color: var(--text-primary);
+}
+
+.kuri-text-primary {
+  color: var(--text-primary);
+}
+
+.kuri-text-secondary {
+  color: var(--text-secondary);
+}
+
+/* Real Asset Logo Switching */
+.logo-dark {
+  display: none;
+}
+
+.logo-light {
+  display: block;
+}
+
+html.dark .logo-dark {
+  display: block;
+}
+
+html.dark .logo-light {
+  display: none;
+}
+
+.kuri-logo-img {
+  height: 56px;
+  width: auto;
+  object-fit: contain;
+  margin-top: -12px;
+  margin-bottom: -12px;
 }
 
 /* Full-bleed mobile viewport inside Telegram WebViews */
 .tma-shell {
   width: 100vw;
   height: 100dvh;
-  background-color: #000000;
+  background-color: var(--bg-canvas);
   display: flex;
   flex-direction: column;
   position: relative;
   overflow: hidden;
   padding-top: env(safe-area-inset-top, 0px);
   padding-bottom: env(safe-area-inset-bottom, 0px);
+  transition: background-color 0.2s ease, border-color 0.2s ease;
 }
 
 /* Centered mobile frame on desktop viewports */
 @media (min-width: 500px) {
   body.tma-body {
-    background-color: #000000;
+    background-color: var(--bg-canvas);
     display: flex;
     justify-content: center;
     align-items: center;
@@ -43,8 +130,8 @@ body {
     height: 92vh;
     max-height: 880px;
     border-radius: 32px;
-    border: 1px solid #27272A;
-    box-shadow: 0 25px 70px -15px rgba(200, 0, 0, 0.14), 0 0 0 1px rgba(255, 255, 255, 0.04);
+    border: 1px solid var(--border-color);
+    box-shadow: var(--shell-shadow);
     padding-top: 0;
     padding-bottom: 0;
   }
@@ -63,7 +150,7 @@ body {
 /* Ticket cutout effect for My Pass */
 .ticket-divider {
   position: relative;
-  border-top: 1px dashed #27272A;
+  border-top: 1px dashed var(--border-color);
 }
 
 .ticket-divider::before,
@@ -73,9 +160,9 @@ body {
   top: -10px;
   width: 20px;
   height: 20px;
-  background-color: #000000;
+  background-color: var(--bg-canvas);
   border-radius: 9999px;
-  border: 1px solid #27272A;
+  border: 1px solid var(--border-color);
 }
 
 .ticket-divider::before {

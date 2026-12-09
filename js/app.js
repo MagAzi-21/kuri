@@ -19,6 +19,8 @@ const {
 const {
   initTelegram,
   getInitData,
+  getTelegramColorScheme,
+  setTelegramThemeColors,
   hapticImpact,
   hapticNotification,
   showBackButton,
@@ -28,12 +30,11 @@ const {
   closeMiniApp,
 } = window.KuriNewTelegram;
 
-const KURI_SVG_LOGO = `
-  <svg width="132" height="32" viewBox="0 0 264 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="Kuri Creatives and Events">
-    <path d="M8 14C8 10.6863 10.6863 8 14 8C16.4 8 18.55 9.42 19.48 11.63L26.5 28.2L44.2 10.2C45.7 8.7 47.7 7.8 49.8 7.8H56C59.3137 7.8 62 10.4863 62 13.8V24.5C62 27.8137 59.3137 30.5 56 30.5H36.8L58.9 43.2C60.8 44.3 62 46.3 62 48.5V52C62 55.3137 59.3137 58 56 58H48.5C46.3 58 44.2 56.9 43 55.1L27 32.5V52C27 55.3137 24.3137 58 21 58H14C10.6863 58 8 55.3137 8 52V14Z" fill="#D20000"/>
-    <text x="74" y="42" fill="#FFFFFF" font-family="'Plus Jakarta Sans', sans-serif" font-weight="800" font-size="37" letter-spacing="-1.5">kuri</text>
-    <text x="76" y="55" fill="#A1A1AA" font-family="'Plus Jakarta Sans', sans-serif" font-weight="600" font-size="8.2" letter-spacing="1.8">CREATIVES AND EVENTS</text>
-  </svg>
+const THEME_STORAGE_KEY = 'kuri_theme_mode';
+
+const KURI_LOGO_IMG = `
+  <img src="assets/darkmode-logo.png" alt="Kuri Creatives and Events" class="logo-dark kuri-logo-img" />
+  <img src="assets/main-logo.png" alt="Kuri Creatives and Events" class="logo-light kuri-logo-img" />
 `;
 
 const PRESET_COMMUNITIES = [
@@ -67,6 +68,49 @@ function escapeHtml(value) {
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#39;');
+}
+
+function resolveInitialTheme() {
+  try {
+    const saved = localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved === 'light' || saved === 'dark') return saved;
+  } catch {
+    // Ignore storage errors
+  }
+  return getTelegramColorScheme() || 'dark';
+}
+
+function applyTheme(theme) {
+  const isDark = theme !== 'light';
+  const root = document.documentElement;
+  root.classList.toggle('dark', isDark);
+  root.classList.toggle('light', !isDark);
+
+  const metaTheme = document.querySelector('meta[name="theme-color"]');
+  if (metaTheme) {
+    metaTheme.setAttribute('content', isDark ? '#000000' : '#FAFAFA');
+  }
+
+  const iconEl = document.getElementById('themeToggleIcon');
+  if (iconEl) {
+    iconEl.setAttribute('data-lucide', isDark ? 'sun' : 'moon');
+    if (window.lucide && typeof window.lucide.createIcons === 'function') {
+      window.lucide.createIcons();
+    }
+  }
+
+  setTelegramThemeColors(isDark ? 'dark' : 'light');
+}
+
+function toggleTheme() {
+  hapticImpact('light');
+  const next = document.documentElement.classList.contains('dark') ? 'light' : 'dark';
+  try {
+    localStorage.setItem(THEME_STORAGE_KEY, next);
+  } catch {
+    // Ignore storage errors
+  }
+  applyTheme(next);
 }
 
 function showToast(message, bannerId = 'toastBanner', textId = 'toastText') {
@@ -127,18 +171,18 @@ function renderLandingEvents() {
 
   if (openEvents.length === 0) {
     root.innerHTML = `
-      <div class="bg-[#18181B] border border-[#27272A] rounded-3xl p-8 sm:p-12 text-center space-y-5">
-        <div class="w-12 h-12 rounded-2xl bg-zinc-900 border border-zinc-800 flex items-center justify-center mx-auto text-[#E10600]">
+      <div class="kuri-card border rounded-3xl p-8 sm:p-12 text-center space-y-5">
+        <div class="w-12 h-12 rounded-2xl kuri-surface border flex items-center justify-center mx-auto text-[#D20000] dark:text-[#E10600]">
           <i data-lucide="calendar-clock" class="w-6 h-6"></i>
         </div>
         <div class="max-w-md mx-auto space-y-2">
-          <h3 class="text-lg font-extrabold tracking-tight text-white">No Active Calls for Applications Right Now</h3>
-          <p class="text-xs sm:text-sm text-zinc-400 leading-relaxed">
-            Follow <span class="text-white font-semibold">@KuriCreatives</span> on Telegram for upcoming announcements.
+          <h3 class="text-lg font-extrabold tracking-tight kuri-text-primary">No Active Calls for Applications Right Now</h3>
+          <p class="text-xs sm:text-sm kuri-text-secondary leading-relaxed">
+            Follow <span class="kuri-text-primary font-semibold">@KuriCreatives</span> on Telegram for upcoming announcements.
           </p>
         </div>
         <div>
-          <a href="https://t.me/KuriCreatives" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#C80000] hover:bg-[#E10600] text-white text-xs font-bold transition shadow-md shadow-red-950/50">
+          <a href="https://t.me/KuriCreatives" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#D20000] hover:bg-[#B91C1C] dark:hover:bg-[#E10600] text-white text-xs font-bold transition shadow-md shadow-red-950/30">
             <i data-lucide="send" class="w-3.5 h-3.5"></i>
             <span>Follow @KuriCreatives on Telegram</span>
           </a>
@@ -151,45 +195,45 @@ function renderLandingEvents() {
 
   const nearest = openEvents[0];
   root.innerHTML = `
-    <div class="relative rounded-2xl bg-[#111113] border border-[#C80000]/40 p-6 sm:p-8 overflow-hidden shadow-lg">
-      <div class="absolute -right-8 -top-8 w-36 h-36 bg-[#C80000]/15 rounded-full blur-2xl pointer-events-none"></div>
+    <div class="relative rounded-2xl kuri-surface border border-[#D20000]/40 p-6 sm:p-8 overflow-hidden shadow-lg">
+      <div class="absolute -right-8 -top-8 w-36 h-36 bg-[#D20000]/10 dark:bg-[#C80000]/15 rounded-full blur-2xl pointer-events-none"></div>
       <div class="grid md:grid-cols-2 gap-6 items-center relative z-10">
         <div class="space-y-3">
-          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#C80000] text-white text-[10px] font-mono font-bold uppercase tracking-wider">
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#D20000] text-white text-[10px] font-mono font-bold uppercase tracking-wider">
             <i data-lucide="zap" class="w-3 h-3"></i> Next Upcoming Event
           </span>
-          <h3 class="text-xl sm:text-2xl font-extrabold tracking-tight text-white">${escapeHtml(nearest.title)}</h3>
-          <p class="text-xs sm:text-sm text-zinc-400 leading-relaxed">${escapeHtml(nearest.overview)}</p>
-          <div class="flex flex-wrap gap-4 text-xs text-zinc-300 pt-1">
-            <span class="inline-flex items-center gap-1.5"><i data-lucide="calendar" class="w-3.5 h-3.5 text-[#C80000]"></i> ${escapeHtml(nearest.dateDisplay)}</span>
+          <h3 class="text-xl sm:text-2xl font-extrabold tracking-tight kuri-text-primary">${escapeHtml(nearest.title)}</h3>
+          <p class="text-xs sm:text-sm kuri-text-secondary leading-relaxed">${escapeHtml(nearest.overview)}</p>
+          <div class="flex flex-wrap gap-4 text-xs kuri-text-secondary pt-1">
+            <span class="inline-flex items-center gap-1.5"><i data-lucide="calendar" class="w-3.5 h-3.5 text-[#D20000]"></i> ${escapeHtml(nearest.dateDisplay)}</span>
             <span class="inline-flex items-center gap-1.5"><i data-lucide="map-pin" class="w-3.5 h-3.5 text-zinc-500"></i> ${escapeHtml(nearest.venue)}</span>
           </div>
         </div>
 
-        <div class="bg-black/70 border border-zinc-800/90 rounded-xl p-4 space-y-4">
-          <div class="flex items-center justify-between text-[10px] font-mono text-zinc-400 uppercase tracking-wider">
+        <div class="kuri-card border rounded-xl p-4 space-y-4">
+          <div class="flex items-center justify-between text-[10px] font-mono kuri-text-secondary uppercase tracking-wider">
             <span>Starts In</span>
-            <span class="text-[#E10600]">EAT (UTC+3)</span>
+            <span class="text-[#D20000] dark:text-[#E10600]">EAT (UTC+3)</span>
           </div>
           <div class="grid grid-cols-4 gap-2 text-center font-mono">
-            <div class="bg-zinc-900/90 border border-zinc-800 rounded-lg py-2">
-              <div id="land-cd-days" class="text-lg font-bold text-white">00</div>
+            <div class="kuri-surface border rounded-lg py-2">
+              <div id="land-cd-days" class="text-lg font-bold kuri-text-primary">00</div>
               <div class="text-[9px] text-zinc-500">DAYS</div>
             </div>
-            <div class="bg-zinc-900/90 border border-zinc-800 rounded-lg py-2">
-              <div id="land-cd-hours" class="text-lg font-bold text-white">00</div>
+            <div class="kuri-surface border rounded-lg py-2">
+              <div id="land-cd-hours" class="text-lg font-bold kuri-text-primary">00</div>
               <div class="text-[9px] text-zinc-500">HRS</div>
             </div>
-            <div class="bg-zinc-900/90 border border-zinc-800 rounded-lg py-2">
-              <div id="land-cd-mins" class="text-lg font-bold text-white">00</div>
+            <div class="kuri-surface border rounded-lg py-2">
+              <div id="land-cd-mins" class="text-lg font-bold kuri-text-primary">00</div>
               <div class="text-[9px] text-zinc-500">MIN</div>
             </div>
-            <div class="bg-zinc-900/90 border border-zinc-800 rounded-lg py-2">
-              <div id="land-cd-secs" class="text-lg font-bold text-[#E10600]">00</div>
+            <div class="kuri-surface border rounded-lg py-2">
+              <div id="land-cd-secs" class="text-lg font-bold text-[#D20000] dark:text-[#E10600]">00</div>
               <div class="text-[9px] text-zinc-500">SEC</div>
             </div>
           </div>
-          <a href="app.html?event=${encodeURIComponent(nearest.id)}" class="w-full py-3 rounded-xl bg-[#C80000] hover:bg-[#E10600] text-white text-xs font-bold flex items-center justify-center gap-2 transition shadow-md shadow-red-950/50">
+          <a href="app.html?event=${encodeURIComponent(nearest.id)}" class="w-full py-3 rounded-xl bg-[#D20000] hover:bg-[#B91C1C] dark:hover:bg-[#E10600] text-white text-xs font-bold flex items-center justify-center gap-2 transition shadow-md shadow-red-950/30">
             <span>Apply in Mini App</span>
             <i data-lucide="arrow-right" class="w-4 h-4"></i>
           </a>
@@ -204,32 +248,32 @@ function renderLandingEvents() {
           const cap = Number(ev.capacity) || 100;
           const pct = Math.min(100, Math.round((count / cap) * 100));
           return `
-            <div class="bg-[#18181B] hover:bg-zinc-800/80 border border-[#27272A] rounded-2xl p-5 flex flex-col justify-between space-y-4 transition">
+            <div class="kuri-card border rounded-2xl p-5 flex flex-col justify-between space-y-4 transition hover:border-[#D20000]/40">
               <div class="space-y-3">
                 <div class="flex items-center justify-between gap-2">
-                  <span class="px-2.5 py-0.5 rounded-md text-[10px] font-mono font-bold uppercase tracking-wider bg-[#C80000]/20 text-[#E10600] border border-[#C80000]/40">
+                  <span class="px-2.5 py-0.5 rounded-md text-[10px] font-mono font-bold uppercase tracking-wider bg-[#D20000]/10 dark:bg-[#C80000]/20 text-[#D20000] dark:text-[#E10600] border border-[#D20000]/30">
                     ${escapeHtml(ev.category)}
                   </span>
-                  <span class="text-[11px] font-mono text-zinc-400">${escapeHtml(ev.city || '')}</span>
+                  <span class="text-[11px] font-mono kuri-text-secondary">${escapeHtml(ev.city || '')}</span>
                 </div>
-                <h3 class="text-base font-extrabold tracking-tight text-white leading-snug">${escapeHtml(ev.title)}</h3>
-                <div class="space-y-1.5 text-xs text-zinc-400">
-                  <div class="flex items-center gap-2"><i data-lucide="calendar-days" class="w-3.5 h-3.5 text-[#C80000] shrink-0"></i><span>${escapeHtml(ev.dateDisplay)}</span></div>
+                <h3 class="text-base font-extrabold tracking-tight kuri-text-primary leading-snug">${escapeHtml(ev.title)}</h3>
+                <div class="space-y-1.5 text-xs kuri-text-secondary">
+                  <div class="flex items-center gap-2"><i data-lucide="calendar-days" class="w-3.5 h-3.5 text-[#D20000] shrink-0"></i><span>${escapeHtml(ev.dateDisplay)}</span></div>
                   <div class="flex items-center gap-2"><i data-lucide="map-pin" class="w-3.5 h-3.5 text-zinc-500 shrink-0"></i><span class="truncate">${escapeHtml(ev.venue)}</span></div>
                 </div>
               </div>
 
-              <div class="space-y-3 pt-3 border-t border-zinc-800/80">
+              <div class="space-y-3 pt-3 border-t border-zinc-200 dark:border-zinc-800/80">
                 <div>
                   <div class="flex items-center justify-between text-[11px] mb-1.5">
-                    <span class="text-zinc-400 truncate">${escapeHtml(ev.prizeOrPerk || 'Verified Pass')}</span>
-                    <span class="font-mono text-zinc-300">${count}/${cap}</span>
+                    <span class="kuri-text-secondary truncate">${escapeHtml(ev.prizeOrPerk || 'Verified Pass')}</span>
+                    <span class="font-mono kuri-text-primary">${count}/${cap}</span>
                   </div>
-                  <div class="w-full h-1.5 bg-zinc-900 rounded-full overflow-hidden">
-                    <div class="h-full bg-[#C80000] rounded-full" style="width: ${pct}%"></div>
+                  <div class="w-full h-1.5 bg-zinc-200 dark:bg-zinc-900 rounded-full overflow-hidden">
+                    <div class="h-full bg-[#D20000] rounded-full" style="width: ${pct}%"></div>
                   </div>
                 </div>
-                <a href="app.html?event=${encodeURIComponent(ev.id)}" class="w-full py-2.5 rounded-xl bg-zinc-900 hover:bg-[#C80000] border border-zinc-800 hover:border-[#C80000] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition">
+                <a href="app.html?event=${encodeURIComponent(ev.id)}" class="w-full py-2.5 rounded-xl kuri-surface hover:bg-[#D20000] hover:text-white border kuri-text-primary text-xs font-bold flex items-center justify-center gap-1.5 transition">
                   <span>Apply in Mini App</span>
                   <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
                 </a>
@@ -281,15 +325,15 @@ const appState = {
 
 function renderEmptyMiniAppState(title, subtitle) {
   return `
-    <div class="bg-[#111113] border border-[#27272A] rounded-3xl p-7 text-center space-y-4 fade-in mt-3">
-      <div class="w-12 h-12 rounded-2xl bg-[#18181B] border border-[#27272A] flex items-center justify-center mx-auto text-[#E10600]">
+    <div class="kuri-card border rounded-3xl p-7 text-center space-y-4 fade-in mt-3">
+      <div class="w-12 h-12 rounded-2xl kuri-surface border flex items-center justify-center mx-auto text-[#D20000] dark:text-[#E10600]">
         <i data-lucide="calendar-clock" class="w-6 h-6"></i>
       </div>
       <div class="space-y-1.5">
-        <h2 class="text-base font-extrabold text-white">${escapeHtml(title)}</h2>
-        <p class="text-xs text-zinc-400 leading-relaxed">${escapeHtml(subtitle)}</p>
+        <h2 class="text-base font-extrabold kuri-text-primary">${escapeHtml(title)}</h2>
+        <p class="text-xs kuri-text-secondary leading-relaxed">${escapeHtml(subtitle)}</p>
       </div>
-      <button type="button" onclick="openCommunityLink('https://t.me/KuriCreatives')" class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#C80000] hover:bg-[#E10600] text-white text-xs font-bold transition active:scale-95 shadow-md shadow-red-950/50">
+      <button type="button" onclick="openCommunityLink('https://t.me/KuriCreatives')" class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#D20000] hover:bg-[#B91C1C] dark:hover:bg-[#E10600] text-white text-xs font-bold transition active:scale-95 shadow-md shadow-red-950/30">
         <i data-lucide="send" class="w-3.5 h-3.5"></i>
         <span>Follow @KuriCreatives</span>
       </button>
@@ -312,44 +356,44 @@ function renderMiniAppEventsView() {
 
   return `
     <div class="space-y-5 fade-in">
-      <div class="relative rounded-2xl bg-gradient-to-b from-[#1a0505] via-[#121214] to-[#111113] border border-[#C80000]/40 p-4 overflow-hidden shadow-lg">
-        <div class="absolute -right-8 -top-8 w-36 h-36 bg-[#C80000]/15 rounded-full blur-2xl pointer-events-none"></div>
+      <div class="relative rounded-2xl kuri-surface border border-[#D20000]/40 p-4 overflow-hidden shadow-md">
+        <div class="absolute -right-8 -top-8 w-36 h-36 bg-[#D20000]/10 dark:bg-[#C80000]/15 rounded-full blur-2xl pointer-events-none"></div>
         <div class="flex items-center justify-between gap-2 mb-3">
-          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#C80000] text-white text-[10px] font-bold uppercase tracking-wider">
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#D20000] text-white text-[10px] font-bold uppercase tracking-wider">
             <i data-lucide="zap" class="w-3 h-3"></i> Featured Event
           </span>
-          <span class="text-[11px] font-mono text-zinc-400">${escapeHtml(featured.city || 'Ethiopia')}</span>
+          <span class="text-[11px] font-mono kuri-text-secondary">${escapeHtml(featured.city || 'Ethiopia')}</span>
         </div>
 
-        <h1 class="text-lg font-extrabold text-white tracking-tight leading-snug mb-1.5">${escapeHtml(featured.title)}</h1>
-        <p class="text-xs text-zinc-400 leading-relaxed mb-3.5 line-clamp-2">${escapeHtml(featured.overview)}</p>
+        <h1 class="text-lg font-extrabold kuri-text-primary tracking-tight leading-snug mb-1.5">${escapeHtml(featured.title)}</h1>
+        <p class="text-xs kuri-text-secondary leading-relaxed mb-3.5 line-clamp-2">${escapeHtml(featured.overview)}</p>
 
-        <div class="bg-black/70 border border-zinc-800/90 rounded-xl p-2.5 mb-3.5">
-          <div class="flex items-center justify-between text-[10px] text-zinc-400 uppercase tracking-wider font-semibold mb-1.5 px-1">
+        <div class="kuri-card border rounded-xl p-2.5 mb-3.5">
+          <div class="flex items-center justify-between text-[10px] kuri-text-secondary uppercase tracking-wider font-semibold mb-1.5 px-1">
             <span>Starts In</span>
-            <span class="font-mono text-[#E10600]">EAT (UTC+3)</span>
+            <span class="font-mono text-[#D20000] dark:text-[#E10600]">EAT (UTC+3)</span>
           </div>
           <div class="grid grid-cols-4 gap-2 text-center font-mono" id="heroCountdown" data-target-iso="${escapeHtml(featured.dateISO || '')}">
-            <div class="bg-zinc-900/90 rounded-lg py-1.5 border border-zinc-800">
-              <div class="text-base font-bold text-white" id="cd-days">00</div>
+            <div class="kuri-surface rounded-lg py-1.5 border">
+              <div class="text-base font-bold kuri-text-primary" id="cd-days">00</div>
               <div class="text-[9px] text-zinc-500">DAYS</div>
             </div>
-            <div class="bg-zinc-900/90 rounded-lg py-1.5 border border-zinc-800">
-              <div class="text-base font-bold text-white" id="cd-hours">00</div>
+            <div class="kuri-surface rounded-lg py-1.5 border">
+              <div class="text-base font-bold kuri-text-primary" id="cd-hours">00</div>
               <div class="text-[9px] text-zinc-500">HRS</div>
             </div>
-            <div class="bg-zinc-900/90 rounded-lg py-1.5 border border-zinc-800">
-              <div class="text-base font-bold text-white" id="cd-mins">00</div>
+            <div class="kuri-surface rounded-lg py-1.5 border">
+              <div class="text-base font-bold kuri-text-primary" id="cd-mins">00</div>
               <div class="text-[9px] text-zinc-500">MIN</div>
             </div>
-            <div class="bg-zinc-900/90 rounded-lg py-1.5 border border-zinc-800">
-              <div class="text-base font-bold text-[#E10600]" id="cd-secs">00</div>
+            <div class="kuri-surface rounded-lg py-1.5 border">
+              <div class="text-base font-bold text-[#D20000] dark:text-[#E10600]" id="cd-secs">00</div>
               <div class="text-[9px] text-zinc-500">SEC</div>
             </div>
           </div>
         </div>
 
-        <button onclick="openEventDetail('${escapeHtml(featured.id)}')" class="w-full py-3 px-4 rounded-xl bg-[#C80000] hover:bg-[#E10600] text-white font-bold text-xs tracking-wide flex items-center justify-center gap-2 transition active:scale-[0.98] shadow-md shadow-red-950/50">
+        <button onclick="openEventDetail('${escapeHtml(featured.id)}')" class="w-full py-3 px-4 rounded-xl bg-[#D20000] hover:bg-[#B91C1C] dark:hover:bg-[#E10600] text-white font-bold text-xs tracking-wide flex items-center justify-center gap-2 transition active:scale-[0.98] shadow-md shadow-red-950/30">
           <span>Check Eligibility &amp; Apply</span>
           <i data-lucide="arrow-right" class="w-4 h-4"></i>
         </button>
@@ -357,7 +401,7 @@ function renderMiniAppEventsView() {
 
       <div>
         <div class="flex items-center justify-between mb-2.5">
-          <h2 class="text-xs font-bold uppercase tracking-wider text-zinc-400">Open Schedule</h2>
+          <h2 class="text-xs font-bold uppercase tracking-wider kuri-text-secondary">Open Schedule</h2>
           <span class="text-[11px] font-mono text-zinc-500">${filteredEvents.length} Active</span>
         </div>
         <div class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
@@ -367,8 +411,8 @@ function renderMiniAppEventsView() {
               return `
                 <button onclick="setFilter('${escapeHtml(f)}')" class="px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition active:scale-95 ${
                   active
-                    ? 'bg-white text-black'
-                    : 'bg-zinc-900 text-zinc-400 border border-zinc-800 hover:text-white'
+                    ? 'bg-zinc-900 text-white dark:bg-white dark:text-black'
+                    : 'kuri-card border kuri-text-secondary hover:opacity-85'
                 }">${escapeHtml(f)}</button>
               `;
             })
@@ -384,31 +428,31 @@ function renderMiniAppEventsView() {
             const pct = Math.min(100, Math.round((count / cap) * 100));
             const alreadyApplied = appState.passes.some((p) => p.eventId === ev.id);
             return `
-              <div onclick="openEventDetail('${escapeHtml(ev.id)}')" class="bg-[#18181B] hover:bg-zinc-800/80 border border-[#27272A] rounded-2xl p-4 cursor-pointer transition active:scale-[0.99]">
+              <div onclick="openEventDetail('${escapeHtml(ev.id)}')" class="kuri-card border rounded-2xl p-4 cursor-pointer transition active:scale-[0.99] hover:border-[#D20000]/40">
                 <div class="flex items-center justify-between gap-2 mb-2">
                   <span class="px-2.5 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider ${
                     ev.type === 'run'
-                      ? 'bg-[#C80000]/20 text-[#E10600] border border-[#C80000]/40'
-                      : 'bg-zinc-800 text-zinc-200 border border-zinc-700'
+                      ? 'bg-[#D20000]/10 dark:bg-[#C80000]/20 text-[#D20000] dark:text-[#E10600] border border-[#D20000]/30'
+                      : 'kuri-surface border kuri-text-secondary'
                   }">${escapeHtml(ev.category)}</span>
                   ${
                     alreadyApplied
-                      ? `<span class="inline-flex items-center gap-1 text-[10px] font-mono font-semibold text-emerald-400 bg-emerald-950/60 border border-emerald-800/60 px-2 py-0.5 rounded-full"><i data-lucide="check-circle-2" class="w-3 h-3"></i> APPLIED</span>`
-                      : `<span class="text-[11px] font-mono text-zinc-400">${escapeHtml(ev.city || '')}</span>`
+                      ? `<span class="inline-flex items-center gap-1 text-[10px] font-mono font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800/60 px-2 py-0.5 rounded-full"><i data-lucide="check-circle-2" class="w-3 h-3"></i> APPLIED</span>`
+                      : `<span class="text-[11px] font-mono kuri-text-secondary">${escapeHtml(ev.city || '')}</span>`
                   }
                 </div>
-                <h3 class="text-[15px] font-bold text-white leading-snug mb-2">${escapeHtml(ev.title)}</h3>
-                <div class="space-y-1.5 text-xs text-zinc-400 mb-3">
-                  <div class="flex items-center gap-2"><i data-lucide="calendar-days" class="w-3.5 h-3.5 text-[#C80000] shrink-0"></i><span>${escapeHtml(ev.dateDisplay)}</span></div>
+                <h3 class="text-[15px] font-bold kuri-text-primary leading-snug mb-2">${escapeHtml(ev.title)}</h3>
+                <div class="space-y-1.5 text-xs kuri-text-secondary mb-3">
+                  <div class="flex items-center gap-2"><i data-lucide="calendar-days" class="w-3.5 h-3.5 text-[#D20000] shrink-0"></i><span>${escapeHtml(ev.dateDisplay)}</span></div>
                   <div class="flex items-center gap-2"><i data-lucide="map-pin" class="w-3.5 h-3.5 text-zinc-500 shrink-0"></i><span class="truncate">${escapeHtml(ev.venue)}</span></div>
                 </div>
-                <div class="pt-2.5 border-t border-zinc-800/80">
+                <div class="pt-2.5 border-t border-zinc-200 dark:border-zinc-800/80">
                   <div class="flex items-center justify-between text-[11px] mb-1.5">
-                    <span class="text-zinc-400 font-medium">${escapeHtml(ev.prizeOrPerk || 'Verified Pass')}</span>
-                    <span class="font-mono text-zinc-300">${count}/${cap}</span>
+                    <span class="kuri-text-secondary font-medium">${escapeHtml(ev.prizeOrPerk || 'Verified Pass')}</span>
+                    <span class="font-mono kuri-text-primary">${count}/${cap}</span>
                   </div>
-                  <div class="w-full h-1.5 bg-zinc-900 rounded-full overflow-hidden">
-                    <div class="h-full bg-[#C80000] rounded-full" style="width: ${pct}%"></div>
+                  <div class="w-full h-1.5 bg-zinc-200 dark:bg-zinc-900 rounded-full overflow-hidden">
+                    <div class="h-full bg-[#D20000] rounded-full" style="width: ${pct}%"></div>
                   </div>
                 </div>
               </div>
@@ -428,34 +472,34 @@ function renderMiniAppRunsView() {
 
   return `
     <div class="space-y-5 fade-in">
-      <div class="bg-[#111113] border border-zinc-800 rounded-2xl p-4">
-        <div class="flex items-center gap-2 text-[#E10600] text-xs font-bold uppercase tracking-wider mb-1">
+      <div class="kuri-surface border rounded-2xl p-4">
+        <div class="flex items-center gap-2 text-[#D20000] dark:text-[#E10600] text-xs font-bold uppercase tracking-wider mb-1">
           <i data-lucide="terminal" class="w-4 h-4"></i>
           <span>Kuri Build Runs</span>
         </div>
-        <h1 class="text-lg font-extrabold text-white mb-1">Active Hackathons &amp; Sprints</h1>
-        <p class="text-xs text-zinc-400 leading-relaxed">Form an engineering squad, verify eligibility, and ship real software.</p>
+        <h1 class="text-lg font-extrabold kuri-text-primary mb-1">Active Hackathons &amp; Sprints</h1>
+        <p class="text-xs kuri-text-secondary leading-relaxed">Form an engineering squad, verify eligibility, and ship real software.</p>
       </div>
 
       ${runs
         .map(
           (run) => `
-        <div class="bg-[#18181B] border border-[#27272A] rounded-2xl p-4 space-y-4">
+        <div class="kuri-card border rounded-2xl p-4 space-y-4">
           <div>
-            <span class="inline-block px-2 py-0.5 rounded bg-[#C80000]/20 border border-[#C80000]/40 text-[#E10600] font-mono text-[10px] font-bold uppercase mb-1.5">HACKATHON / RUN • OPEN</span>
-            <h2 class="text-base font-extrabold text-white">${escapeHtml(run.title)}</h2>
+            <span class="inline-block px-2 py-0.5 rounded bg-[#D20000]/10 dark:bg-[#C80000]/20 border border-[#D20000]/30 text-[#D20000] dark:text-[#E10600] font-mono text-[10px] font-bold uppercase mb-1.5">HACKATHON / RUN • OPEN</span>
+            <h2 class="text-base font-extrabold kuri-text-primary">${escapeHtml(run.title)}</h2>
           </div>
           <div class="grid grid-cols-2 gap-2.5">
-            <div class="bg-black/60 border border-zinc-800 rounded-xl p-3">
+            <div class="kuri-surface border rounded-xl p-3">
               <div class="text-[10px] text-zinc-500 uppercase font-semibold mb-0.5">Perks / Prize</div>
-              <div class="text-xs font-bold text-white font-mono">${escapeHtml(run.prizeOrPerk || 'Builder Perks')}</div>
+              <div class="text-xs font-bold kuri-text-primary font-mono">${escapeHtml(run.prizeOrPerk || 'Builder Perks')}</div>
             </div>
-            <div class="bg-black/60 border border-zinc-800 rounded-xl p-3">
+            <div class="kuri-surface border rounded-xl p-3">
               <div class="text-[10px] text-zinc-500 uppercase font-semibold mb-0.5">Date</div>
-              <div class="text-xs font-bold text-white font-mono">${escapeHtml(run.dateDisplay)}</div>
+              <div class="text-xs font-bold kuri-text-primary font-mono">${escapeHtml(run.dateDisplay)}</div>
             </div>
           </div>
-          <button onclick="openEventDetail('${escapeHtml(run.id)}')" class="w-full py-3 rounded-xl bg-[#C80000] hover:bg-[#E10600] text-white font-bold text-xs flex items-center justify-center gap-2 transition active:scale-[0.98]">
+          <button onclick="openEventDetail('${escapeHtml(run.id)}')" class="w-full py-3 rounded-xl bg-[#D20000] hover:bg-[#B91C1C] dark:hover:bg-[#E10600] text-white font-bold text-xs flex items-center justify-center gap-2 transition active:scale-[0.98]">
             <i data-lucide="users" class="w-4 h-4"></i>
             <span>Form Squad &amp; Check Eligibility</span>
           </button>
@@ -464,14 +508,14 @@ function renderMiniAppRunsView() {
         )
         .join('')}
 
-      <div class="bg-[#111113] border border-zinc-800 rounded-2xl p-4 space-y-3">
+      <div class="kuri-surface border rounded-2xl p-4 space-y-3">
         <div class="flex items-center justify-between">
-          <h3 class="text-xs font-bold uppercase tracking-wider text-zinc-300">Have a Squad Invite Code?</h3>
+          <h3 class="text-xs font-bold uppercase tracking-wider kuri-text-primary">Have a Squad Invite Code?</h3>
           <span class="text-[10px] font-mono text-zinc-500">Format: KURI-XXX</span>
         </div>
         <div class="flex gap-2">
-          <input id="quickSquadInput" type="text" placeholder="e.g. KURI-409" class="flex-1 bg-black border border-zinc-800 focus:border-[#C80000] rounded-xl px-3 py-2.5 text-xs font-mono text-white uppercase outline-none" />
-          <button onclick="previewJoinSquad()" class="px-4 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white text-xs font-bold transition active:scale-95">Join</button>
+          <input id="quickSquadInput" type="text" placeholder="e.g. KURI-409" class="flex-1 kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-xs font-mono uppercase outline-none" />
+          <button onclick="previewJoinSquad()" class="px-4 py-2.5 rounded-xl kuri-card border kuri-text-primary hover:opacity-85 text-xs font-bold transition active:scale-95">Join</button>
         </div>
       </div>
     </div>
@@ -497,50 +541,50 @@ function renderMiniAppEventDetailView(eventId) {
 
   return `
     <div class="space-y-4 fade-in">
-      <button onclick="handleTopLeftAction()" class="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-400 hover:text-white transition">
+      <button onclick="handleTopLeftAction()" class="inline-flex items-center gap-1.5 text-xs font-semibold kuri-text-secondary hover:text-[#D20000] transition">
         <i data-lucide="arrow-left" class="w-4 h-4"></i>
         <span>Back to Feed</span>
       </button>
 
-      <div class="bg-[#18181B] border border-[#27272A] rounded-2xl p-4 space-y-3">
+      <div class="kuri-card border rounded-2xl p-4 space-y-3">
         <div class="flex items-center justify-between gap-2">
-          <span class="px-2.5 py-0.5 rounded-md bg-[#C80000]/20 border border-[#C80000]/40 text-[#E10600] text-[10px] font-bold uppercase tracking-wider">${escapeHtml(ev.category)}</span>
-          <span class="text-[11px] font-mono text-zinc-400">${count}/${cap} Registered</span>
+          <span class="px-2.5 py-0.5 rounded-md bg-[#D20000]/10 dark:bg-[#C80000]/20 border border-[#D20000]/30 text-[#D20000] dark:text-[#E10600] text-[10px] font-bold uppercase tracking-wider">${escapeHtml(ev.category)}</span>
+          <span class="text-[11px] font-mono kuri-text-secondary">${count}/${cap} Registered</span>
         </div>
-        <h1 class="text-lg font-extrabold text-white leading-snug">${escapeHtml(ev.title)}</h1>
-        <p class="text-xs text-zinc-400 leading-relaxed">${escapeHtml(ev.overview)}</p>
-        <div class="pt-2 border-t border-zinc-800 space-y-2 text-xs">
-          <div class="flex items-center gap-2.5 text-zinc-300"><i data-lucide="calendar" class="w-4 h-4 text-[#C80000] shrink-0"></i><span>${escapeHtml(ev.dateDisplay)}</span></div>
-          <div class="flex items-center gap-2.5 text-zinc-300"><i data-lucide="map-pin" class="w-4 h-4 text-[#C80000] shrink-0"></i><span>${escapeHtml(ev.venue)}</span></div>
-          <div class="flex items-center gap-2.5 text-zinc-300"><i data-lucide="award" class="w-4 h-4 text-[#C80000] shrink-0"></i><span>${escapeHtml(ev.prizeOrPerk || 'Verified Pass')}</span></div>
+        <h1 class="text-lg font-extrabold kuri-text-primary leading-snug">${escapeHtml(ev.title)}</h1>
+        <p class="text-xs kuri-text-secondary leading-relaxed">${escapeHtml(ev.overview)}</p>
+        <div class="pt-2 border-t border-zinc-200 dark:border-zinc-800 space-y-2 text-xs">
+          <div class="flex items-center gap-2.5 kuri-text-secondary"><i data-lucide="calendar" class="w-4 h-4 text-[#D20000] shrink-0"></i><span>${escapeHtml(ev.dateDisplay)}</span></div>
+          <div class="flex items-center gap-2.5 kuri-text-secondary"><i data-lucide="map-pin" class="w-4 h-4 text-[#D20000] shrink-0"></i><span>${escapeHtml(ev.venue)}</span></div>
+          <div class="flex items-center gap-2.5 kuri-text-secondary"><i data-lucide="award" class="w-4 h-4 text-[#D20000] shrink-0"></i><span>${escapeHtml(ev.prizeOrPerk || 'Verified Pass')}</span></div>
         </div>
       </div>
 
       ${
         existingPass
           ? `
-        <div class="bg-emerald-950/40 border border-emerald-800/60 rounded-2xl p-4 space-y-3">
+        <div class="bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 rounded-2xl p-4 space-y-3">
           <div class="flex items-center gap-2.5">
-            <i data-lucide="badge-check" class="w-5 h-5 text-emerald-400 shrink-0"></i>
+            <i data-lucide="badge-check" class="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0"></i>
             <div>
-              <div class="text-sm font-bold text-white">You are already registered</div>
-              <div class="text-xs text-emerald-300/80 font-mono">Pass ID: ${escapeHtml(existingPass.passId)}</div>
+              <div class="text-sm font-bold kuri-text-primary">You are already registered</div>
+              <div class="text-xs text-emerald-700 dark:text-emerald-300/80 font-mono">Pass ID: ${escapeHtml(existingPass.passId)}</div>
             </div>
           </div>
-          <button onclick="switchTab('passes')" class="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-bold text-xs transition">View QR Pass in My Pass</button>
+          <button onclick="switchTab('passes')" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-black font-bold text-xs transition">View QR Pass in My Pass</button>
         </div>
       `
           : `
-        <div class="bg-[#111113] border ${allPassed ? 'border-emerald-800/70' : 'border-zinc-800'} rounded-2xl p-4 space-y-3.5 transition">
+        <div class="kuri-surface border ${allPassed ? 'border-emerald-500/60 dark:border-emerald-800/70' : ''} rounded-2xl p-4 space-y-3.5 transition">
           <div class="flex items-center justify-between">
             <div class="flex items-center gap-2">
-              <i data-lucide="shield-check" class="w-4 h-4 ${allPassed ? 'text-emerald-400' : 'text-[#C80000]'}"></i>
-              <h2 class="text-xs font-extrabold uppercase tracking-wider text-white">Step 1 • Eligibility Gate</h2>
+              <i data-lucide="shield-check" class="w-4 h-4 ${allPassed ? 'text-emerald-600 dark:text-emerald-400' : 'text-[#D20000]'}"></i>
+              <h2 class="text-xs font-extrabold uppercase tracking-wider kuri-text-primary">Step 1 • Eligibility Gate</h2>
             </div>
             <span class="text-[10px] font-mono px-2 py-0.5 rounded-full ${
               allPassed
-                ? 'bg-emerald-950 text-emerald-400 border border-emerald-800/60'
-                : 'bg-zinc-900 text-zinc-400 border border-zinc-800'
+                ? 'bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/60'
+                : 'kuri-card kuri-text-secondary border'
             }">${allPassed ? 'ELIGIBLE' : 'REQUIRED'}</span>
           </div>
 
@@ -557,30 +601,30 @@ function renderMiniAppEventDetailView(eventId) {
                         const url = rule.url || `https://t.me/${handle.replace(/^@/, '')}`;
 
                         return `
-                        <div class="${isVerified ? 'bg-emerald-950/25 border-emerald-800/70' : 'bg-zinc-900/90 border-zinc-800'} border rounded-xl p-3 space-y-2.5 transition">
+                        <div class="${isVerified ? 'bg-emerald-50/70 dark:bg-emerald-950/25 border-emerald-300 dark:border-emerald-800/70' : 'kuri-card'} border rounded-xl p-3 space-y-2.5 transition">
                           <div class="flex items-start justify-between gap-2">
-                            <span class="text-xs text-zinc-200 leading-snug">${escapeHtml(rule.label)}</span>
+                            <span class="text-xs kuri-text-primary leading-snug">${escapeHtml(rule.label)}</span>
                             ${
                               isVerified
-                                ? `<i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400 shrink-0 mt-0.5"></i>`
+                                ? `<i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5"></i>`
                                 : `<i data-lucide="lock" class="w-4 h-4 text-zinc-500 shrink-0 mt-0.5"></i>`
                             }
                           </div>
                           ${
                             isVerified
                               ? `
-                            <div class="text-[11px] font-mono text-emerald-400 flex items-center gap-1.5">
+                            <div class="text-[11px] font-mono text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
                               <i data-lucide="check" class="w-3.5 h-3.5 shrink-0"></i>
                               <span>Verified ${escapeHtml(handle)} via Telegram API</span>
                             </div>
                           `
                               : `
                             <div class="grid grid-cols-2 gap-2">
-                              <button type="button" onclick="openCommunityLink('${escapeHtml(url)}')" class="py-2 px-2.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-white text-[11px] font-semibold flex items-center justify-center gap-1.5 transition active:scale-[0.98]">
-                                <i data-lucide="external-link" class="w-3.5 h-3.5 text-[#E10600]"></i>
+                              <button type="button" onclick="openCommunityLink('${escapeHtml(url)}')" class="py-2 px-2.5 rounded-lg kuri-surface border kuri-text-primary text-[11px] font-semibold flex items-center justify-center gap-1.5 transition active:scale-[0.98]">
+                                <i data-lucide="external-link" class="w-3.5 h-3.5 text-[#D20000]"></i>
                                 <span>Open Channel / Group</span>
                               </button>
-                              <button type="button" onclick="checkCommunityMembership('${escapeHtml(rule.id)}')" ${isVerifying ? 'disabled' : ''} class="py-2 px-2.5 rounded-lg bg-[#C80000] hover:bg-[#E10600] disabled:opacity-60 text-white text-[11px] font-bold flex items-center justify-center gap-1.5 transition active:scale-[0.98]">
+                              <button type="button" onclick="checkCommunityMembership('${escapeHtml(rule.id)}')" ${isVerifying ? 'disabled' : ''} class="py-2 px-2.5 rounded-lg bg-[#D20000] hover:bg-[#B91C1C] dark:hover:bg-[#E10600] disabled:opacity-60 text-white text-[11px] font-bold flex items-center justify-center gap-1.5 transition active:scale-[0.98]">
                                 <i data-lucide="${isVerifying ? 'loader-2' : 'shield-check'}" class="w-3.5 h-3.5 ${isVerifying ? 'animate-spin' : ''}"></i>
                                 <span>${isVerifying ? 'Checking...' : 'Check Membership'}</span>
                               </button>
@@ -593,9 +637,9 @@ function renderMiniAppEventDetailView(eventId) {
 
                       const checked = Boolean(appState.eligibilityChecks[rule.id]);
                       return `
-                        <div onclick="toggleEligibilityRule('${escapeHtml(rule.id)}')" class="bg-zinc-900/90 border ${checked ? 'border-zinc-700' : 'border-zinc-800'} rounded-xl p-3 flex items-center justify-between gap-3 cursor-pointer select-none">
-                          <span class="text-xs text-zinc-200 leading-snug">${escapeHtml(rule.label)}</span>
-                          <div class="w-10 h-6 rounded-full p-0.5 shrink-0 toggle-track ${checked ? 'bg-[#C80000]' : 'bg-zinc-800'}">
+                        <div onclick="toggleEligibilityRule('${escapeHtml(rule.id)}')" class="kuri-card border rounded-xl p-3 flex items-center justify-between gap-3 cursor-pointer select-none">
+                          <span class="text-xs kuri-text-primary leading-snug">${escapeHtml(rule.label)}</span>
+                          <div class="w-10 h-6 rounded-full p-0.5 shrink-0 toggle-track ${checked ? 'bg-[#D20000]' : 'bg-zinc-300 dark:bg-zinc-800'}">
                             <div class="w-5 h-5 rounded-full bg-white shadow toggle-thumb ${checked ? 'translate-x-4' : 'translate-x-0'}"></div>
                           </div>
                         </div>
@@ -610,8 +654,8 @@ function renderMiniAppEventDetailView(eventId) {
               ? `
             <button onclick="unlockApplicationForm()" ${!allPassed ? 'disabled' : ''} class="w-full py-3 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition ${
               allPassed
-                ? 'bg-[#C80000] hover:bg-[#E10600] text-white cursor-pointer active:scale-[0.98]'
-                : 'bg-zinc-900 text-zinc-600 border border-zinc-800 cursor-not-allowed'
+                ? 'bg-[#D20000] hover:bg-[#B91C1C] dark:hover:bg-[#E10600] text-white cursor-pointer active:scale-[0.98]'
+                : 'kuri-card border text-zinc-400 dark:text-zinc-600 cursor-not-allowed'
             }">
               <i data-lucide="${allPassed ? 'unlock' : 'lock'}" class="w-4 h-4"></i>
               <span>${allPassed ? 'Proceed to Application Form' : 'Verify All Communities & Checks Above'}</span>
@@ -624,69 +668,69 @@ function renderMiniAppEventDetailView(eventId) {
         ${
           appState.eligibilityUnlocked
             ? `
-          <form onsubmit="submitApplication(event, '${escapeHtml(ev.id)}')" class="bg-[#18181B] border border-[#27272A] rounded-2xl p-4 space-y-4 fade-in">
-            <div class="flex items-center justify-between border-b border-zinc-800 pb-3">
+          <form onsubmit="submitApplication(event, '${escapeHtml(ev.id)}')" class="kuri-card border rounded-2xl p-4 space-y-4 fade-in">
+            <div class="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 pb-3">
               <div class="flex items-center gap-2">
-                <i data-lucide="file-text" class="w-4 h-4 text-[#C80000]"></i>
-                <h2 class="text-xs font-extrabold uppercase tracking-wider text-white">Step 2 • Builder Application</h2>
+                <i data-lucide="file-text" class="w-4 h-4 text-[#D20000]"></i>
+                <h2 class="text-xs font-extrabold uppercase tracking-wider kuri-text-primary">Step 2 • Builder Application</h2>
               </div>
-              <span class="text-[10px] font-mono text-zinc-400">TG ID ${escapeHtml(appState.profile.tgId)}</span>
+              <span class="text-[10px] font-mono kuri-text-secondary">TG ID ${escapeHtml(appState.profile.tgId)}</span>
             </div>
 
             <div class="grid grid-cols-1 gap-3">
               <div>
-                <label class="block text-[11px] font-semibold text-zinc-400 mb-1">Full Name</label>
-                <input type="text" id="appFullName" required value="${escapeHtml(appState.profile.fullName)}" class="w-full bg-black border border-zinc-800 focus:border-[#C80000] rounded-xl px-3 py-2.5 text-xs text-white outline-none" />
+                <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Full Name</label>
+                <input type="text" id="appFullName" required value="${escapeHtml(appState.profile.fullName)}" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-xs outline-none" />
               </div>
               <div class="grid grid-cols-2 gap-2.5">
                 <div>
-                  <label class="block text-[11px] font-semibold text-zinc-400 mb-1">Telegram Handle</label>
-                  <input type="text" id="appHandle" required value="${escapeHtml(appState.profile.handle)}" class="w-full bg-black border border-zinc-800 focus:border-[#C80000] rounded-xl px-3 py-2.5 text-xs font-mono text-white outline-none" />
+                  <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Telegram Handle</label>
+                  <input type="text" id="appHandle" required value="${escapeHtml(appState.profile.handle)}" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-xs font-mono outline-none" />
                 </div>
                 <div>
-                  <label class="block text-[11px] font-semibold text-zinc-400 mb-1">Phone (+251)</label>
-                  <input type="tel" id="appPhone" required value="${escapeHtml(appState.profile.phone)}" class="w-full bg-black border border-zinc-800 focus:border-[#C80000] rounded-xl px-3 py-2.5 text-xs font-mono text-white outline-none" />
+                  <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Phone (+251)</label>
+                  <input type="tel" id="appPhone" required value="${escapeHtml(appState.profile.phone)}" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-xs font-mono outline-none" />
                 </div>
               </div>
               <div>
-                <label class="block text-[11px] font-semibold text-zinc-400 mb-1">University / Organization</label>
-                <input type="text" id="appOrg" required value="${escapeHtml(appState.profile.organization)}" placeholder="e.g. Jimma University - JiT" class="w-full bg-black border border-zinc-800 focus:border-[#C80000] rounded-xl px-3 py-2.5 text-xs text-white outline-none" />
+                <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">University / Organization</label>
+                <input type="text" id="appOrg" required value="${escapeHtml(appState.profile.organization)}" placeholder="e.g. Jimma University - JiT" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-xs outline-none" />
               </div>
               <div>
-                <label class="block text-[11px] font-semibold text-zinc-400 mb-1.5">Primary Builder Role</label>
+                <label class="block text-[11px] font-semibold kuri-text-secondary mb-1.5">Primary Builder Role</label>
                 <div class="flex flex-wrap gap-1.5">
                   ${roles
                     .map((r) => {
                       const isSel = appState.selectedRole === r;
-                      return `<button type="button" onclick="selectAppRole('${r}')" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition ${isSel ? 'bg-[#C80000] text-white' : 'bg-black border border-zinc-800 text-zinc-400 hover:text-white'}">${r}</button>`;
+                      return `<button type="button" onclick="selectAppRole('${r}')" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition ${isSel ? 'bg-[#D20000] text-white' : 'kuri-surface border kuri-text-secondary hover:opacity-85'}">${r}</button>`;
                     })
                     .join('')}
                 </div>
               </div>
               <div>
-                <label class="block text-[11px] font-semibold text-zinc-400 mb-1">GitHub or Portfolio URL</label>
-                <input type="url" id="appGithub" required value="${escapeHtml(appState.profile.github)}" placeholder="https://github.com/username" class="w-full bg-black border border-zinc-800 focus:border-[#C80000] rounded-xl px-3 py-2.5 text-xs font-mono text-white outline-none" />
+                <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">GitHub or Portfolio URL</label>
+                <input type="url" id="appGithub" required value="${escapeHtml(appState.profile.github)}" placeholder="https://github.com/username" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-xs font-mono outline-none" />
               </div>
               ${
                 ev.type === 'run'
                   ? `
-                <div class="bg-black/70 border border-zinc-800 rounded-xl p-3 space-y-2.5">
-                  <label class="block text-[11px] font-bold uppercase tracking-wider text-zinc-300">Squad Participation</label>
+                <div class="kuri-surface border rounded-xl p-3 space-y-2.5">
+                  <label class="block text-[11px] font-bold uppercase tracking-wider kuri-text-primary">Squad Participation</label>
                   <div class="grid grid-cols-3 gap-1.5">
                     ${['Solo', 'Create Squad', 'Join Squad']
                       .map(
-                        (mode) => `<button type="button" onclick="setSquadMode('${mode}')" class="py-2 px-2 rounded-lg text-[11px] font-semibold transition ${appState.squadMode === mode ? 'bg-white text-black' : 'bg-zinc-900 text-zinc-400 border border-zinc-800'}">${mode}</button>`
+                        (mode) => `<button type="button" onclick="setSquadMode('${mode}')" class="py-2 px-2 rounded-lg text-[11px] font-semibold transition ${appState.squadMode === mode ? 'bg-zinc-900 text-white dark:bg-white dark:text-black' : 'kuri-card border kuri-text-secondary'}">${mode}</button>`
                       )
                       .join('')}
                   </div>
                   ${
                     appState.squadMode === 'Create Squad'
-                      ? `<div class="flex items-center justify-between bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2"><span class="text-[11px] text-zinc-400">Your Invite Code:</span><span class="font-mono text-xs font-bold text-[#E10600]">${escapeHtml(appState.generatedSquadCode)}</span></div>`
+                      ? `<div class="flex items-center justify-between kuri-card border rounded-lg px-3 py-2"><span class="text-[11px] kuri-text-secondary">Your Invite Code:</span><span class="font-mono text-xs font-bold text-[#D20000] dark:text-[#E10600]">${escapeHtml(appState.generatedSquadCode)}</span></div>`
                       : ''
                   }
                   ${
                     appState.squadMode === 'Join Squad'
-                      ? `<input type="text" id="squadCodeField" required placeholder="Enter Squad Code (e.g. KURI-409)" class="w-full bg-zinc-900 border border-zinc-800 focus:border-[#C80000] rounded-lg px-3 py-2 text-xs font-mono text-white uppercase outline-none" />`
+                      ? `<input type="text" id="squadCodeField" required placeholder="Enter Squad Code (e.g. KURI-409)" class="w-full kuri-input border focus:border-[#D20000] rounded-lg px-3 py-2 text-xs font-mono uppercase outline-none" />`
                       : ''
                   }
                 </div>
@@ -695,14 +739,14 @@ function renderMiniAppEventDetailView(eventId) {
               }
               <div>
                 <div class="flex items-center justify-between mb-1">
-                  <label class="text-[11px] font-semibold text-zinc-400">What do you want to build or learn?</label>
+                  <label class="text-[11px] font-semibold kuri-text-secondary">What do you want to build or learn?</label>
                   <span id="pitchCounter" class="text-[10px] font-mono text-zinc-500">0/200</span>
                 </div>
-                <textarea id="appPitch" maxlength="200" rows="2" oninput="updatePitchCounter()" placeholder="Briefly share your goal or project idea..." class="w-full bg-black border border-zinc-800 focus:border-[#C80000] rounded-xl px-3 py-2 text-xs text-white outline-none resize-none"></textarea>
+                <textarea id="appPitch" maxlength="200" rows="2" oninput="updatePitchCounter()" placeholder="Briefly share your goal or project idea..." class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2 text-xs outline-none resize-none"></textarea>
               </div>
             </div>
 
-            <button type="submit" class="w-full py-3.5 rounded-xl bg-[#C80000] hover:bg-[#E10600] text-white font-extrabold text-xs tracking-wider uppercase flex items-center justify-center gap-2 transition active:scale-[0.98] shadow-lg shadow-red-950/50">
+            <button type="submit" class="w-full py-3.5 rounded-xl bg-[#D20000] hover:bg-[#B91C1C] dark:hover:bg-[#E10600] text-white font-extrabold text-xs tracking-wider uppercase flex items-center justify-center gap-2 transition active:scale-[0.98] shadow-lg shadow-red-950/30">
               <i data-lucide="check-circle" class="w-4 h-4"></i>
               <span>Submit Application &amp; Generate Pass</span>
             </button>
@@ -719,15 +763,15 @@ function renderMiniAppEventDetailView(eventId) {
 function renderMiniAppPassesView() {
   if (appState.passes.length === 0) {
     return `
-      <div class="bg-[#18181B] border border-zinc-800 rounded-2xl p-8 text-center space-y-4 fade-in mt-6">
-        <div class="w-12 h-12 rounded-2xl bg-zinc-900 border border-zinc-800 flex items-center justify-center mx-auto text-zinc-400">
+      <div class="kuri-card border rounded-2xl p-8 text-center space-y-4 fade-in mt-6">
+        <div class="w-12 h-12 rounded-2xl kuri-surface border flex items-center justify-center mx-auto kuri-text-secondary">
           <i data-lucide="ticket" class="w-6 h-6"></i>
         </div>
         <div>
-          <h2 class="text-base font-bold text-white mb-1">No Active Event Passes</h2>
-          <p class="text-xs text-zinc-400">Apply to an open Kuri Creatives event or hackathon to generate your check-in QR badge.</p>
+          <h2 class="text-base font-bold kuri-text-primary mb-1">No Active Event Passes</h2>
+          <p class="text-xs kuri-text-secondary">Apply to an open Kuri Creatives event or hackathon to generate your check-in QR badge.</p>
         </div>
-        <button onclick="switchTab('events')" class="px-5 py-2.5 rounded-xl bg-[#C80000] text-white text-xs font-bold">Browse Events</button>
+        <button onclick="switchTab('events')" class="px-5 py-2.5 rounded-xl bg-[#D20000] text-white text-xs font-bold">Browse Events</button>
       </div>
     `;
   }
@@ -736,72 +780,72 @@ function renderMiniAppPassesView() {
     <div class="space-y-5 fade-in">
       <div class="flex items-center justify-between">
         <div>
-          <h1 class="text-base font-extrabold text-white">Digital Builder Passes</h1>
-          <p class="text-xs text-zinc-400">Present QR code at venue check-in</p>
+          <h1 class="text-base font-extrabold kuri-text-primary">Digital Builder Passes</h1>
+          <p class="text-xs kuri-text-secondary">Present QR code at venue check-in</p>
         </div>
-        <span class="px-2.5 py-1 rounded-full bg-zinc-900 border border-zinc-800 font-mono text-[11px] text-zinc-300">${appState.passes.length} Total</span>
+        <span class="px-2.5 py-1 rounded-full kuri-surface border font-mono text-[11px] kuri-text-primary">${appState.passes.length} Total</span>
       </div>
 
       ${appState.passes
         .map(
           (pass, idx) => `
-        <div class="bg-[#18181B] border border-[#27272A] rounded-3xl overflow-hidden shadow-xl">
-          <div class="h-2 bg-gradient-to-r from-[#C80000] via-[#E10600] to-[#8a0000]"></div>
+        <div class="kuri-card border rounded-3xl overflow-hidden shadow-md dark:shadow-xl">
+          <div class="h-2 bg-gradient-to-r from-[#D20000] via-[#E10600] to-[#8a0000]"></div>
           <div class="p-5 space-y-4">
             <div class="flex items-start justify-between gap-2">
               <div>
-                <div class="text-[10px] font-mono text-zinc-400 uppercase tracking-wider mb-1">KURI CREATIVES &amp; EVENTS</div>
-                <h2 class="text-base font-extrabold text-white leading-snug">${escapeHtml(pass.eventTitle)}</h2>
+                <div class="text-[10px] font-mono kuri-text-secondary uppercase tracking-wider mb-1">KURI CREATIVES &amp; EVENTS</div>
+                <h2 class="text-base font-extrabold kuri-text-primary leading-snug">${escapeHtml(pass.eventTitle)}</h2>
               </div>
               <span class="px-2.5 py-1 rounded-full text-[10px] font-mono font-bold shrink-0 ${
                 pass.checkedIn
-                  ? 'bg-blue-950 text-blue-300 border border-blue-800'
+                  ? 'bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800'
                   : pass.status === 'CONFIRMED'
-                    ? 'bg-emerald-950 text-emerald-400 border border-emerald-800/70'
+                    ? 'bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/70'
                     : pass.status === 'REJECTED'
-                      ? 'bg-red-950 text-red-400 border border-red-800/70'
-                      : 'bg-amber-950 text-amber-300 border border-amber-800/70'
+                      ? 'bg-red-50 dark:bg-red-950 text-red-700 dark:text-red-400 border border-red-200 dark:border-red-800/70'
+                      : 'bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800/70'
               }">${pass.checkedIn ? 'CHECKED IN' : escapeHtml(pass.status)}</span>
             </div>
 
             <div class="grid grid-cols-2 gap-3 text-xs pt-1">
               <div>
                 <div class="text-[10px] text-zinc-500 uppercase">Attendee</div>
-                <div class="font-bold text-white truncate">${escapeHtml(pass.attendeeName)}</div>
-                <div class="text-[11px] font-mono text-zinc-400">${escapeHtml(pass.handle)}</div>
+                <div class="font-bold kuri-text-primary truncate">${escapeHtml(pass.attendeeName)}</div>
+                <div class="text-[11px] font-mono kuri-text-secondary">${escapeHtml(pass.handle)}</div>
               </div>
               <div>
                 <div class="text-[10px] text-zinc-500 uppercase">Track / Role</div>
-                <div class="font-bold text-white">${escapeHtml(pass.role)}</div>
+                <div class="font-bold kuri-text-primary">${escapeHtml(pass.role)}</div>
                 ${
                   pass.squadCode
-                    ? `<div class="text-[11px] font-mono text-[#E10600]">Squad: ${escapeHtml(pass.squadCode)}</div>`
-                    : `<div class="text-[11px] font-mono text-zinc-400">Individual Pass</div>`
+                    ? `<div class="text-[11px] font-mono text-[#D20000] dark:text-[#E10600]">Squad: ${escapeHtml(pass.squadCode)}</div>`
+                    : `<div class="text-[11px] font-mono kuri-text-secondary">Individual Pass</div>`
                 }
               </div>
             </div>
 
-            <div class="space-y-1 text-xs text-zinc-400 bg-black/50 rounded-xl p-3 border border-zinc-800/80">
-              <div class="flex items-center gap-2"><i data-lucide="calendar" class="w-3.5 h-3.5 text-[#C80000]"></i><span>${escapeHtml(pass.dateDisplay)}</span></div>
+            <div class="space-y-1 text-xs kuri-text-secondary kuri-surface rounded-xl p-3 border">
+              <div class="flex items-center gap-2"><i data-lucide="calendar" class="w-3.5 h-3.5 text-[#D20000]"></i><span>${escapeHtml(pass.dateDisplay)}</span></div>
               <div class="flex items-center gap-2"><i data-lucide="map-pin" class="w-3.5 h-3.5 text-zinc-500"></i><span class="truncate">${escapeHtml(pass.venue)}</span></div>
             </div>
 
             <div class="ticket-divider my-2"></div>
 
             <div class="pt-2 flex flex-col items-center text-center">
-              <div class="bg-white p-3 rounded-2xl shadow-inner mb-2.5">
+              <div class="bg-white p-3 rounded-2xl border border-zinc-200 dark:border-transparent shadow-inner mb-2.5">
                 <div id="qr-container-${idx}" class="qr-wrapper w-[132px] h-[132px]"></div>
               </div>
-              <div class="font-mono text-xs font-bold text-white tracking-wider">${escapeHtml(pass.passId)}</div>
+              <div class="font-mono text-xs font-bold kuri-text-primary tracking-wider">${escapeHtml(pass.passId)}</div>
               <div class="text-[10px] text-zinc-500 mt-0.5">TG ID: ${escapeHtml(appState.profile.tgId)}</div>
             </div>
 
             <div class="grid grid-cols-2 gap-2 pt-1">
-              <button onclick="copyPassId('${escapeHtml(pass.passId)}')" class="py-2.5 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-xs font-semibold text-white flex items-center justify-center gap-1.5 transition active:scale-95">
+              <button onclick="copyPassId('${escapeHtml(pass.passId)}')" class="py-2.5 px-3 rounded-xl kuri-surface border text-xs font-semibold kuri-text-primary flex items-center justify-center gap-1.5 transition active:scale-95 hover:opacity-85">
                 <i data-lucide="copy" class="w-3.5 h-3.5"></i>
                 <span>Copy Pass ID</span>
               </button>
-              <button onclick="sharePassInvite('${escapeHtml(pass.eventTitle)}')" class="py-2.5 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-xs font-semibold text-white flex items-center justify-center gap-1.5 transition active:scale-95">
+              <button onclick="sharePassInvite('${escapeHtml(pass.eventTitle)}')" class="py-2.5 px-3 rounded-xl kuri-surface border text-xs font-semibold kuri-text-primary flex items-center justify-center gap-1.5 transition active:scale-95 hover:opacity-85">
                 <i data-lucide="share-2" class="w-3.5 h-3.5"></i>
                 <span>Share in TG</span>
               </button>
@@ -826,8 +870,8 @@ function renderMiniAppProfileView() {
 
   return `
     <div class="space-y-5 fade-in">
-      <div class="bg-[#18181B] border border-[#27272A] rounded-2xl p-4 flex items-center gap-3.5">
-        <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#C80000] to-zinc-900 border border-red-500/30 flex items-center justify-center text-lg font-extrabold text-white shrink-0 overflow-hidden">
+      <div class="kuri-card border rounded-2xl p-4 flex items-center gap-3.5">
+        <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#D20000] to-zinc-900 border border-red-500/30 flex items-center justify-center text-lg font-extrabold text-white shrink-0 overflow-hidden">
           ${
             appState.profile.photoUrl
               ? `<img src="${escapeHtml(appState.profile.photoUrl)}" alt="${escapeHtml(appState.profile.fullName)}" class="w-full h-full object-cover" />`
@@ -836,36 +880,36 @@ function renderMiniAppProfileView() {
         </div>
         <div class="min-w-0 flex-1">
           <div class="flex items-center gap-1.5">
-            <h1 class="text-base font-extrabold text-white truncate">${escapeHtml(appState.profile.fullName)}</h1>
-            <i data-lucide="badge-check" class="w-4 h-4 text-[#E10600] shrink-0"></i>
+            <h1 class="text-base font-extrabold kuri-text-primary truncate">${escapeHtml(appState.profile.fullName)}</h1>
+            <i data-lucide="badge-check" class="w-4 h-4 text-[#D20000] dark:text-[#E10600] shrink-0"></i>
           </div>
-          <div class="text-xs font-mono text-zinc-400">${escapeHtml(appState.profile.handle)} • ID ${escapeHtml(appState.profile.tgId)}</div>
+          <div class="text-xs font-mono kuri-text-secondary">${escapeHtml(appState.profile.handle)} • ID ${escapeHtml(appState.profile.tgId)}</div>
           <div class="text-[11px] text-zinc-500 mt-0.5 truncate">${escapeHtml(appState.profile.organization || 'Set your organization below')}</div>
         </div>
       </div>
 
-      <form onsubmit="saveBuilderProfile(event)" class="bg-[#111113] border border-zinc-800 rounded-2xl p-4 space-y-3.5">
+      <form onsubmit="saveBuilderProfile(event)" class="kuri-surface border rounded-2xl p-4 space-y-3.5">
         <div class="flex items-center justify-between">
-          <h2 class="text-xs font-extrabold uppercase tracking-wider text-zinc-300">Saved Builder Profile</h2>
+          <h2 class="text-xs font-extrabold uppercase tracking-wider kuri-text-primary">Saved Builder Profile</h2>
           <span class="text-[10px] font-mono text-zinc-500">1-Tap Autofill</span>
         </div>
 
         <div class="space-y-3">
           <div>
-            <label class="block text-[11px] font-semibold text-zinc-400 mb-1">Full Name</label>
-            <input type="text" id="profName" value="${escapeHtml(appState.profile.fullName)}" required class="w-full bg-black border border-zinc-800 focus:border-[#C80000] rounded-xl px-3 py-2 text-xs text-white outline-none" />
+            <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Full Name</label>
+            <input type="text" id="profName" value="${escapeHtml(appState.profile.fullName)}" required class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2 text-xs outline-none" />
           </div>
           <div>
-            <label class="block text-[11px] font-semibold text-zinc-400 mb-1">University / Company</label>
-            <input type="text" id="profOrg" value="${escapeHtml(appState.profile.organization)}" placeholder="e.g. Jimma University - JiT" required class="w-full bg-black border border-zinc-800 focus:border-[#C80000] rounded-xl px-3 py-2 text-xs text-white outline-none" />
+            <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">University / Company</label>
+            <input type="text" id="profOrg" value="${escapeHtml(appState.profile.organization)}" placeholder="e.g. Jimma University - JiT" required class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2 text-xs outline-none" />
           </div>
           <div>
-            <label class="block text-[11px] font-semibold text-zinc-400 mb-1">GitHub / Portfolio URL</label>
-            <input type="url" id="profGithub" value="${escapeHtml(appState.profile.github)}" placeholder="https://github.com/username" required class="w-full bg-black border border-zinc-800 focus:border-[#C80000] rounded-xl px-3 py-2 text-xs font-mono text-white outline-none" />
+            <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">GitHub / Portfolio URL</label>
+            <input type="url" id="profGithub" value="${escapeHtml(appState.profile.github)}" placeholder="https://github.com/username" required class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2 text-xs font-mono outline-none" />
           </div>
         </div>
 
-        <button type="submit" class="w-full py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white text-xs font-bold transition active:scale-95">Save Profile Defaults</button>
+        <button type="submit" class="w-full py-2.5 rounded-xl kuri-card border kuri-text-primary hover:opacity-85 text-xs font-bold transition active:scale-95">Save Profile Defaults</button>
       </form>
     </div>
   `;
@@ -916,7 +960,7 @@ function updateChromeButtons() {
 
   document.querySelectorAll('.nav-btn').forEach((btn) => {
     const isCurrent = !appState.activeEventId && btn.dataset.tab === appState.activeTab;
-    btn.classList.toggle('text-[#C80000]', isCurrent);
+    btn.classList.toggle('text-[#D20000]', isCurrent);
     btn.classList.toggle('text-zinc-500', !isCurrent);
   });
 }
@@ -1264,48 +1308,53 @@ const adminState = {
 };
 
 function renderAdminSignInGate() {
+  const isDark = document.documentElement.classList.contains('dark');
   return `
-    <div class="min-h-screen flex items-center justify-center px-4 py-12 bg-black relative overflow-hidden">
-      <div class="absolute -top-12 left-1/2 -translate-x-1/2 w-80 h-80 bg-[#C80000]/15 rounded-full blur-2xl pointer-events-none"></div>
+    <div class="min-h-screen flex items-center justify-center px-4 py-12 relative overflow-hidden">
+      <div class="absolute -top-12 left-1/2 -translate-x-1/2 w-80 h-80 bg-[#D20000]/10 dark:bg-[#C80000]/15 rounded-full blur-2xl pointer-events-none"></div>
 
-      <div class="w-full max-w-md bg-[#18181B] border border-[#27272A] rounded-3xl p-6 sm:p-8 space-y-6 shadow-2xl relative z-10 fade-in">
+      <button id="themeToggleBtn" onclick="toggleTheme()" aria-label="Toggle theme" title="Switch Light / Dark Mode" class="fixed top-5 right-5 z-20 w-9 h-9 rounded-full kuri-surface border flex items-center justify-center kuri-text-secondary hover:text-[#D20000] transition active:scale-95">
+        <i data-lucide="${isDark ? 'sun' : 'moon'}" id="themeToggleIcon" class="w-4 h-4"></i>
+      </button>
+
+      <div class="w-full max-w-md kuri-card border rounded-3xl p-6 sm:p-8 space-y-6 shadow-2xl relative z-10 fade-in">
         <div class="flex flex-col items-center text-center space-y-3">
-          ${KURI_SVG_LOGO}
-          <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#C80000]/20 border border-[#C80000]/40 text-[10px] font-mono font-bold uppercase tracking-wider text-[#E10600]">
+          ${KURI_LOGO_IMG}
+          <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#D20000]/10 dark:bg-[#C80000]/20 border border-[#D20000]/30 text-[10px] font-mono font-bold uppercase tracking-wider text-[#D20000] dark:text-[#E10600]">
             <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>
             <span>ORGANIZER ACCESS</span>
           </div>
           <div>
-            <h1 class="text-xl font-extrabold tracking-tight text-white">Organizer Sign In</h1>
-            <p class="text-xs text-zinc-400 mt-1">Authenticate to publish events, review applicants, and run door check-in.</p>
+            <h1 class="text-xl font-extrabold tracking-tight kuri-text-primary">Organizer Sign In</h1>
+            <p class="text-xs kuri-text-secondary mt-1">Authenticate to publish events, review applicants, and run door check-in.</p>
           </div>
         </div>
 
         <form onsubmit="handleAdminLogin(event)" class="space-y-4">
           <div>
-            <label class="block text-[11px] font-semibold text-zinc-400 mb-1.5">Email or Username</label>
-            <input id="adminIdentifier" type="text" required placeholder="organizer@kuri.events" class="w-full bg-black border border-zinc-800 focus:border-[#C80000] rounded-xl px-3.5 py-2.5 text-xs text-white outline-none" />
+            <label class="block text-[11px] font-semibold kuri-text-secondary mb-1.5">Email or Username</label>
+            <input id="adminIdentifier" type="text" required placeholder="organizer@kuri.events" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3.5 py-2.5 text-xs outline-none" />
           </div>
 
           <div>
-            <label class="block text-[11px] font-semibold text-zinc-400 mb-1.5">Organizer Passcode</label>
-            <input id="adminPasscode" type="password" required placeholder="Enter passcode" class="w-full bg-black border border-zinc-800 focus:border-[#C80000] rounded-xl px-3.5 py-2.5 text-xs font-mono text-white outline-none" />
+            <label class="block text-[11px] font-semibold kuri-text-secondary mb-1.5">Organizer Passcode</label>
+            <input id="adminPasscode" type="password" required placeholder="Enter passcode" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3.5 py-2.5 text-xs font-mono outline-none" />
           </div>
 
-          <div id="adminAuthError" class="hidden text-xs text-red-400 bg-red-950/50 border border-red-900/60 rounded-xl px-3 py-2"></div>
+          <div id="adminAuthError" class="hidden text-xs text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900/60 rounded-xl px-3 py-2"></div>
 
-          <button type="submit" class="w-full py-3 rounded-xl bg-[#C80000] hover:bg-[#E10600] text-white text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-2 transition active:scale-[0.98] shadow-md shadow-red-950/50">
+          <button type="submit" class="w-full py-3 rounded-xl bg-[#D20000] hover:bg-[#B91C1C] dark:hover:bg-[#E10600] text-white text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-2 transition active:scale-[0.98] shadow-md shadow-red-950/30">
             <i data-lucide="log-in" class="w-4 h-4"></i>
             <span>Sign In to Console</span>
           </button>
         </form>
 
-        <div class="pt-4 border-t border-zinc-800 flex items-center justify-between text-[11px] text-zinc-500">
-          <a href="index.html" class="hover:text-white transition inline-flex items-center gap-1">
+        <div class="pt-4 border-t border-zinc-200 dark:border-zinc-800 flex items-center justify-between text-[11px] kuri-text-secondary">
+          <a href="index.html" class="hover:text-[#D20000] transition inline-flex items-center gap-1">
             <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
             <span>Back to Landing</span>
           </a>
-          <a href="app.html" class="hover:text-white transition">Applicant App</a>
+          <a href="app.html" class="hover:text-[#D20000] transition">Applicant App</a>
         </div>
       </div>
     </div>
@@ -1317,24 +1366,24 @@ function renderAdminEventsTab() {
 
   return `
     <div class="grid lg:grid-cols-12 gap-6 items-start">
-      <form onsubmit="handlePublishEvent(event)" class="lg:col-span-7 bg-[#111113] border border-[#27272A] rounded-2xl p-5 sm:p-6 space-y-5">
-        <div class="flex items-center justify-between border-b border-zinc-800 pb-3.5">
+      <form onsubmit="handlePublishEvent(event)" class="lg:col-span-7 kuri-surface border rounded-2xl p-5 sm:p-6 space-y-5">
+        <div class="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 pb-3.5">
           <div class="flex items-center gap-2">
-            <i data-lucide="plus-circle" class="w-4 h-4 text-[#E10600]"></i>
-            <h2 class="text-sm font-extrabold uppercase tracking-wider text-white">Create &amp; Publish New Event</h2>
+            <i data-lucide="plus-circle" class="w-4 h-4 text-[#D20000]"></i>
+            <h2 class="text-sm font-extrabold uppercase tracking-wider kuri-text-primary">Create &amp; Publish New Event</h2>
           </div>
           <span class="text-[10px] font-mono text-zinc-500">Publishes immediately</span>
         </div>
 
         <div class="grid sm:grid-cols-2 gap-3.5">
           <div class="sm:col-span-2">
-            <label class="block text-[11px] font-semibold text-zinc-400 mb-1">Event Title</label>
-            <input id="evTitle" type="text" required placeholder="e.g. AWS Student Builder Group: Jimma Kickoff" class="w-full bg-black border border-zinc-800 focus:border-[#C80000] rounded-xl px-3 py-2.5 text-xs text-white outline-none" />
+            <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Event Title</label>
+            <input id="evTitle" type="text" required placeholder="e.g. AWS Student Builder Group: Jimma Kickoff" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-xs outline-none" />
           </div>
 
           <div>
-            <label class="block text-[11px] font-semibold text-zinc-400 mb-1">Category</label>
-            <select id="evCategory" class="w-full bg-black border border-zinc-800 focus:border-[#C80000] rounded-xl px-3 py-2.5 text-xs text-white outline-none">
+            <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Category</label>
+            <select id="evCategory" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-xs outline-none">
               <option value="Workshop">Workshop</option>
               <option value="Hackathon / Run">Hackathon / Run</option>
               <option value="Creative Lab">Creative Lab</option>
@@ -1342,66 +1391,66 @@ function renderAdminEventsTab() {
           </div>
 
           <div>
-            <label class="block text-[11px] font-semibold text-zinc-400 mb-1">Event Type</label>
-            <select id="evType" class="w-full bg-black border border-zinc-800 focus:border-[#C80000] rounded-xl px-3 py-2.5 text-xs text-white outline-none">
+            <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Event Type</label>
+            <select id="evType" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-xs outline-none">
               <option value="event">Workshop / Individual Event</option>
               <option value="run">Hackathon / Run (Squads)</option>
             </select>
           </div>
 
           <div>
-            <label class="block text-[11px] font-semibold text-zinc-400 mb-1">Date &amp; Time</label>
-            <input id="evDateTime" type="datetime-local" required class="w-full bg-black border border-zinc-800 focus:border-[#C80000] rounded-xl px-3 py-2.5 text-xs font-mono text-white outline-none" />
+            <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Date &amp; Time</label>
+            <input id="evDateTime" type="datetime-local" required class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-xs font-mono outline-none" />
           </div>
 
           <div>
-            <label class="block text-[11px] font-semibold text-zinc-400 mb-1">Max Capacity</label>
-            <input id="evCapacity" type="number" min="1" value="150" required class="w-full bg-black border border-zinc-800 focus:border-[#C80000] rounded-xl px-3 py-2.5 text-xs font-mono text-white outline-none" />
+            <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Max Capacity</label>
+            <input id="evCapacity" type="number" min="1" value="150" required class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-xs font-mono outline-none" />
           </div>
 
           <div>
-            <label class="block text-[11px] font-semibold text-zinc-400 mb-1">Venue</label>
-            <input id="evVenue" type="text" required placeholder="e.g. JiT Main Auditorium" class="w-full bg-black border border-zinc-800 focus:border-[#C80000] rounded-xl px-3 py-2.5 text-xs text-white outline-none" />
+            <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Venue</label>
+            <input id="evVenue" type="text" required placeholder="e.g. JiT Main Auditorium" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-xs outline-none" />
           </div>
 
           <div>
-            <label class="block text-[11px] font-semibold text-zinc-400 mb-1">City</label>
-            <input id="evCity" type="text" required placeholder="e.g. Jimma" class="w-full bg-black border border-zinc-800 focus:border-[#C80000] rounded-xl px-3 py-2.5 text-xs text-white outline-none" />
+            <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">City</label>
+            <input id="evCity" type="text" required placeholder="e.g. Jimma" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-xs outline-none" />
           </div>
 
           <div>
-            <label class="block text-[11px] font-semibold text-zinc-400 mb-1">Perks / Prize Pool</label>
-            <input id="evPerks" type="text" required placeholder="e.g. AWS Cloud Credits + Swag" class="w-full bg-black border border-zinc-800 focus:border-[#C80000] rounded-xl px-3 py-2.5 text-xs text-white outline-none" />
+            <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Perks / Prize Pool</label>
+            <input id="evPerks" type="text" required placeholder="e.g. AWS Cloud Credits + Swag" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-xs outline-none" />
           </div>
 
           <div>
-            <label class="block text-[11px] font-semibold text-zinc-400 mb-1">Approval Mode</label>
-            <select id="evApprovalMode" class="w-full bg-black border border-zinc-800 focus:border-[#C80000] rounded-xl px-3 py-2.5 text-xs text-white outline-none">
+            <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Approval Mode</label>
+            <select id="evApprovalMode" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-xs outline-none">
               <option value="auto">Auto-Confirm Pass</option>
               <option value="manual">Manual Organizer Review</option>
             </select>
           </div>
 
           <div class="sm:col-span-2">
-            <label class="block text-[11px] font-semibold text-zinc-400 mb-1">Overview</label>
-            <textarea id="evOverview" rows="3" required placeholder="Describe the session, agenda, and who should apply..." class="w-full bg-black border border-zinc-800 focus:border-[#C80000] rounded-xl px-3 py-2.5 text-xs text-white outline-none resize-none"></textarea>
+            <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Overview</label>
+            <textarea id="evOverview" rows="3" required placeholder="Describe the session, agenda, and who should apply..." class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-xs outline-none resize-none"></textarea>
           </div>
         </div>
 
-        <div class="bg-black/60 border border-zinc-800 rounded-2xl p-4 space-y-3">
+        <div class="kuri-card border rounded-2xl p-4 space-y-3">
           <div class="flex items-center justify-between">
-            <h3 class="text-xs font-bold uppercase tracking-wider text-zinc-200">Required Telegram Communities</h3>
+            <h3 class="text-xs font-bold uppercase tracking-wider kuri-text-primary">Required Telegram Communities</h3>
             <span class="text-[10px] font-mono text-zinc-500">Verified via API</span>
           </div>
 
           <div class="space-y-2">
             ${PRESET_COMMUNITIES.map(
               (c) => `
-              <label class="flex items-center justify-between gap-3 bg-[#111113] border border-[#27272A] rounded-xl px-3 py-2.5 cursor-pointer">
+              <label class="flex items-center justify-between gap-3 kuri-surface border rounded-xl px-3 py-2.5 cursor-pointer">
                 <div class="flex items-center gap-2.5 min-w-0">
-                  <input type="checkbox" name="presetCommunity" value="${escapeHtml(c.id)}" ${c.defaultChecked ? 'checked' : ''} class="accent-[#C80000] w-4 h-4 rounded" />
+                  <input type="checkbox" name="presetCommunity" value="${escapeHtml(c.id)}" ${c.defaultChecked ? 'checked' : ''} class="accent-[#D20000] w-4 h-4 rounded" />
                   <div class="min-w-0">
-                    <div class="text-xs font-semibold text-white truncate">${escapeHtml(c.handle)}</div>
+                    <div class="text-xs font-semibold kuri-text-primary truncate">${escapeHtml(c.handle)}</div>
                     <div class="text-[10px] font-mono text-zinc-500 truncate">${escapeHtml(c.url)}</div>
                   </div>
                 </div>
@@ -1415,9 +1464,9 @@ function renderAdminEventsTab() {
               ? `<div class="space-y-1.5 pt-1">${adminState.customCommunities
                   .map(
                     (cc, idx) => `
-                <div class="flex items-center justify-between gap-2 bg-[#18181B] border border-[#27272A] rounded-xl px-3 py-2 text-xs">
-                  <div class="min-w-0"><span class="font-semibold text-white">${escapeHtml(cc.handle)}</span><span class="text-[10px] font-mono text-zinc-400 ml-2">${escapeHtml(cc.url)}</span></div>
-                  <button type="button" onclick="removeCustomCommunity(${idx})" class="text-zinc-500 hover:text-red-400 p-1"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+                <div class="flex items-center justify-between gap-2 kuri-surface border rounded-xl px-3 py-2 text-xs">
+                  <div class="min-w-0"><span class="font-semibold kuri-text-primary">${escapeHtml(cc.handle)}</span><span class="text-[10px] font-mono kuri-text-secondary ml-2">${escapeHtml(cc.url)}</span></div>
+                  <button type="button" onclick="removeCustomCommunity(${idx})" class="text-zinc-500 hover:text-red-500 p-1"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
                 </div>`
                   )
                   .join('')}</div>`
@@ -1425,15 +1474,15 @@ function renderAdminEventsTab() {
           }
 
           <div class="grid sm:grid-cols-5 gap-2 pt-1">
-            <input id="customCommHandle" type="text" placeholder="@custom_channel" class="sm:col-span-2 bg-[#111113] border border-zinc-800 focus:border-[#C80000] rounded-xl px-3 py-2 text-xs font-mono text-white outline-none" />
-            <input id="customCommUrl" type="url" placeholder="https://t.me/custom_channel" class="sm:col-span-2 bg-[#111113] border border-zinc-800 focus:border-[#C80000] rounded-xl px-3 py-2 text-xs font-mono text-white outline-none" />
-            <button type="button" onclick="addCustomCommunity()" class="px-3 py-2 rounded-xl bg-[#18181B] hover:bg-zinc-800 border border-[#27272A] text-xs font-bold text-white transition">+ Add</button>
+            <input id="customCommHandle" type="text" placeholder="@custom_channel" class="sm:col-span-2 kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2 text-xs font-mono outline-none" />
+            <input id="customCommUrl" type="url" placeholder="https://t.me/custom_channel" class="sm:col-span-2 kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2 text-xs font-mono outline-none" />
+            <button type="button" onclick="addCustomCommunity()" class="px-3 py-2 rounded-xl kuri-surface border kuri-text-primary hover:opacity-85 text-xs font-bold transition">+ Add</button>
           </div>
         </div>
 
-        <div class="bg-black/60 border border-zinc-800 rounded-2xl p-4 space-y-3">
+        <div class="kuri-card border rounded-2xl p-4 space-y-3">
           <div class="flex items-center justify-between">
-            <h3 class="text-xs font-bold uppercase tracking-wider text-zinc-200">Custom Eligibility Toggles</h3>
+            <h3 class="text-xs font-bold uppercase tracking-wider kuri-text-primary">Custom Eligibility Toggles</h3>
             <span class="text-[10px] font-mono text-zinc-500">Toggle Rules</span>
           </div>
 
@@ -1444,9 +1493,9 @@ function renderAdminEventsTab() {
                 : adminState.customQuestions
                     .map(
                       (q, idx) => `
-                  <div class="flex items-center justify-between gap-2 bg-[#111113] border border-[#27272A] rounded-xl px-3 py-2 text-xs text-zinc-200">
+                  <div class="flex items-center justify-between gap-2 kuri-surface border rounded-xl px-3 py-2 text-xs kuri-text-primary">
                     <span class="truncate">${escapeHtml(q)}</span>
-                    <button type="button" onclick="removeCustomQuestion(${idx})" class="text-zinc-500 hover:text-red-400 p-1 shrink-0"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>
+                    <button type="button" onclick="removeCustomQuestion(${idx})" class="text-zinc-500 hover:text-red-500 p-1 shrink-0"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>
                   </div>`
                     )
                     .join('')
@@ -1454,12 +1503,12 @@ function renderAdminEventsTab() {
           </div>
 
           <div class="flex gap-2">
-            <input id="newQuestionInput" type="text" placeholder="e.g. Active university student in Ethiopia" class="flex-1 bg-[#111113] border border-zinc-800 focus:border-[#C80000] rounded-xl px-3 py-2 text-xs text-white outline-none" />
-            <button type="button" onclick="addCustomQuestion()" class="px-3.5 py-2 rounded-xl bg-[#18181B] hover:bg-zinc-800 border border-[#27272A] text-xs font-bold text-white transition">+ Add Rule</button>
+            <input id="newQuestionInput" type="text" placeholder="e.g. Active university student in Ethiopia" class="flex-1 kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2 text-xs outline-none" />
+            <button type="button" onclick="addCustomQuestion()" class="px-3.5 py-2 rounded-xl kuri-surface border kuri-text-primary hover:opacity-85 text-xs font-bold transition">+ Add Rule</button>
           </div>
         </div>
 
-        <button type="submit" class="w-full py-3.5 rounded-xl bg-[#C80000] hover:bg-[#E10600] text-white text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-2 transition shadow-lg shadow-red-950/50">
+        <button type="submit" class="w-full py-3.5 rounded-xl bg-[#D20000] hover:bg-[#B91C1C] dark:hover:bg-[#E10600] text-white text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-2 transition shadow-lg shadow-red-950/30">
           <i data-lucide="send" class="w-4 h-4"></i>
           <span>Publish Event Now</span>
         </button>
@@ -1467,8 +1516,8 @@ function renderAdminEventsTab() {
 
       <div class="lg:col-span-5 space-y-4">
         <div class="flex items-center justify-between">
-          <h2 class="text-sm font-extrabold uppercase tracking-wider text-white">Published Events (${events.length})</h2>
-          <a href="app.html" target="_blank" class="text-xs font-semibold text-zinc-400 hover:text-white inline-flex items-center gap-1 transition">
+          <h2 class="text-sm font-extrabold uppercase tracking-wider kuri-text-primary">Published Events (${events.length})</h2>
+          <a href="app.html" target="_blank" class="text-xs font-semibold kuri-text-secondary hover:text-[#D20000] inline-flex items-center gap-1 transition">
             <span>Preview App</span>
             <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
           </a>
@@ -1477,10 +1526,10 @@ function renderAdminEventsTab() {
         ${
           events.length === 0
             ? `
-          <div class="bg-[#111113] border border-[#27272A] rounded-2xl p-8 text-center space-y-2">
+          <div class="kuri-surface border rounded-2xl p-8 text-center space-y-2">
             <i data-lucide="calendar-plus" class="w-7 h-7 text-zinc-500 mx-auto"></i>
-            <div class="text-sm font-bold text-white">No Events Published Yet</div>
-            <p class="text-xs text-zinc-400">Use the form to publish your first event. It will immediately appear on the landing page and applicant Mini App.</p>
+            <div class="text-sm font-bold kuri-text-primary">No Events Published Yet</div>
+            <p class="text-xs kuri-text-secondary">Use the form to publish your first event. It will immediately appear on the landing page and applicant Mini App.</p>
           </div>
         `
             : events
@@ -1488,31 +1537,31 @@ function renderAdminEventsTab() {
                   const count = getEventApplicantCount(ev.id);
                   const isOpen = ev.status === 'OPEN';
                   return `
-                  <div class="bg-[#18181B] border border-[#27272A] rounded-2xl p-4 space-y-3">
+                  <div class="kuri-card border rounded-2xl p-4 space-y-3">
                     <div class="flex items-start justify-between gap-2">
                       <div class="min-w-0">
                         <div class="flex items-center gap-2 mb-1">
                           <span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
                             isOpen
-                              ? 'bg-emerald-950 text-emerald-400 border border-emerald-800/60'
-                              : 'bg-zinc-900 text-zinc-400 border border-zinc-700'
+                              ? 'bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/60'
+                              : 'kuri-surface kuri-text-secondary border'
                           }">${escapeHtml(ev.status)}</span>
-                          <span class="text-[10px] font-mono text-zinc-400">${escapeHtml(ev.category)}</span>
+                          <span class="text-[10px] font-mono kuri-text-secondary">${escapeHtml(ev.category)}</span>
                         </div>
-                        <h3 class="text-sm font-bold text-white truncate">${escapeHtml(ev.title)}</h3>
-                        <div class="text-[11px] text-zinc-400 mt-0.5">${escapeHtml(ev.dateDisplay)} • ${escapeHtml(ev.city || '')}</div>
+                        <h3 class="text-sm font-bold kuri-text-primary truncate">${escapeHtml(ev.title)}</h3>
+                        <div class="text-[11px] kuri-text-secondary mt-0.5">${escapeHtml(ev.dateDisplay)} • ${escapeHtml(ev.city || '')}</div>
                       </div>
                       <div class="text-right shrink-0">
-                        <div class="text-sm font-extrabold font-mono text-white">${count}/${escapeHtml(ev.capacity)}</div>
+                        <div class="text-sm font-extrabold font-mono kuri-text-primary">${count}/${escapeHtml(ev.capacity)}</div>
                         <div class="text-[10px] text-zinc-500">Applicants</div>
                       </div>
                     </div>
 
-                    <div class="flex items-center gap-2 pt-2 border-t border-[#27272A]">
-                      <button type="button" onclick="handleToggleEventStatus('${escapeHtml(ev.id)}')" class="flex-1 py-2 px-3 rounded-xl bg-[#111113] hover:bg-zinc-800 border border-[#27272A] text-xs font-semibold text-white transition">
+                    <div class="flex items-center gap-2 pt-2 border-t border-zinc-200 dark:border-zinc-800">
+                      <button type="button" onclick="handleToggleEventStatus('${escapeHtml(ev.id)}')" class="flex-1 py-2 px-3 rounded-xl kuri-surface border text-xs font-semibold kuri-text-primary hover:opacity-85 transition">
                         ${isOpen ? 'Close Applications' : 'Reopen Applications'}
                       </button>
-                      <button type="button" onclick="handleDeleteEvent('${escapeHtml(ev.id)}')" class="py-2 px-3 rounded-xl bg-red-950/40 hover:bg-red-950 border border-red-900/60 text-xs font-semibold text-red-400 transition" title="Delete Event">
+                      <button type="button" onclick="handleDeleteEvent('${escapeHtml(ev.id)}')" class="py-2 px-3 rounded-xl bg-red-50 dark:bg-red-950/40 hover:bg-red-100 dark:hover:bg-red-950 border border-red-200 dark:border-red-900/60 text-xs font-semibold text-red-600 dark:text-red-400 transition" title="Delete Event">
                         <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
                       </button>
                     </div>
@@ -1538,22 +1587,22 @@ function renderAdminApplicantsTab() {
 
   return `
     <div class="space-y-5">
-      <div class="bg-[#111113] border border-[#27272A] rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div class="kuri-surface border rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div class="flex flex-wrap items-center gap-2.5">
-          <select onchange="setApplicantEventFilter(this.value)" class="bg-black border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white outline-none">
+          <select onchange="setApplicantEventFilter(this.value)" class="kuri-input border rounded-xl px-3 py-2 text-xs outline-none">
             <option value="ALL" ${adminState.filterEventId === 'ALL' ? 'selected' : ''}>All Events</option>
             ${events.map((e) => `<option value="${escapeHtml(e.id)}" ${adminState.filterEventId === e.id ? 'selected' : ''}>${escapeHtml(e.title)}</option>`).join('')}
           </select>
 
-          <select onchange="setApplicantStatusFilter(this.value)" class="bg-black border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white outline-none">
+          <select onchange="setApplicantStatusFilter(this.value)" class="kuri-input border rounded-xl px-3 py-2 text-xs outline-none">
             ${['ALL', 'UNDER REVIEW', 'CONFIRMED', 'REJECTED'].map((st) => `<option value="${st}" ${adminState.filterStatus === st ? 'selected' : ''}>${st}</option>`).join('')}
           </select>
 
-          <span class="text-xs font-mono text-zinc-400 px-2">${filtered.length} Showing</span>
+          <span class="text-xs font-mono kuri-text-secondary px-2">${filtered.length} Showing</span>
         </div>
 
-        <button type="button" onclick="exportApplicantsCsv()" class="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#18181B] hover:bg-zinc-800 border border-[#27272A] text-xs font-bold text-white transition">
-          <i data-lucide="download" class="w-3.5 h-3.5 text-[#E10600]"></i>
+        <button type="button" onclick="exportApplicantsCsv()" class="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl kuri-card border text-xs font-bold kuri-text-primary hover:opacity-85 transition">
+          <i data-lucide="download" class="w-3.5 h-3.5 text-[#D20000]"></i>
           <span>Export CSV</span>
         </button>
       </div>
@@ -1561,10 +1610,10 @@ function renderAdminApplicantsTab() {
       ${
         filtered.length === 0
           ? `
-        <div class="bg-[#111113] border border-[#27272A] rounded-2xl p-10 text-center space-y-2">
+        <div class="kuri-surface border rounded-2xl p-10 text-center space-y-2">
           <i data-lucide="users" class="w-7 h-7 text-zinc-500 mx-auto"></i>
-          <div class="text-sm font-bold text-white">No Matching Applications</div>
-          <p class="text-xs text-zinc-400">Applications submitted in the Mini App will appear here for review.</p>
+          <div class="text-sm font-bold kuri-text-primary">No Matching Applications</div>
+          <p class="text-xs kuri-text-secondary">Applications submitted in the Mini App will appear here for review.</p>
         </div>
       `
           : `
@@ -1572,33 +1621,33 @@ function renderAdminApplicantsTab() {
           ${filtered
             .map(
               (app) => `
-            <div class="bg-[#18181B] border border-[#27272A] rounded-2xl p-4 space-y-3">
+            <div class="kuri-card border rounded-2xl p-4 space-y-3">
               <div class="flex items-start justify-between gap-2">
                 <div>
-                  <div class="text-sm font-extrabold text-white">${escapeHtml(app.attendeeName)}</div>
-                  <div class="text-xs font-mono text-zinc-400">${escapeHtml(app.handle)} • TG ${escapeHtml(app.tgId)} • ${escapeHtml(app.phone || 'N/A')}</div>
+                  <div class="text-sm font-extrabold kuri-text-primary">${escapeHtml(app.attendeeName)}</div>
+                  <div class="text-xs font-mono kuri-text-secondary">${escapeHtml(app.handle)} • TG ${escapeHtml(app.tgId)} • ${escapeHtml(app.phone || 'N/A')}</div>
                 </div>
                 <span class="px-2.5 py-1 rounded-full text-[10px] font-mono font-bold shrink-0 ${
                   app.status === 'CONFIRMED'
-                    ? 'bg-emerald-950 text-emerald-400 border border-emerald-800/70'
+                    ? 'bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/70'
                     : app.status === 'REJECTED'
-                      ? 'bg-red-950 text-red-400 border border-red-800/70'
-                      : 'bg-amber-950 text-amber-300 border border-amber-800/70'
+                      ? 'bg-red-50 dark:bg-red-950 text-red-700 dark:text-red-400 border border-red-200 dark:border-red-800/70'
+                      : 'bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800/70'
                 }">${escapeHtml(app.status)}</span>
               </div>
 
-              <div class="text-xs text-zinc-300 space-y-1 bg-black/50 border border-zinc-800 rounded-xl p-3">
-                <div><span class="text-zinc-500">Event:</span> ${escapeHtml(app.eventTitle)}</div>
-                <div><span class="text-zinc-500">Pass ID:</span> <span class="font-mono">${escapeHtml(app.passId)}</span></div>
+              <div class="text-xs kuri-text-secondary space-y-1 kuri-surface border rounded-xl p-3">
+                <div><span class="text-zinc-500">Event:</span> <span class="kuri-text-primary font-medium">${escapeHtml(app.eventTitle)}</span></div>
+                <div><span class="text-zinc-500">Pass ID:</span> <span class="font-mono kuri-text-primary">${escapeHtml(app.passId)}</span></div>
                 <div><span class="text-zinc-500">Org:</span> ${escapeHtml(app.organization || 'N/A')}</div>
-                <div><span class="text-zinc-500">Role:</span> ${escapeHtml(app.role)} ${app.squadCode ? `• <span class="font-mono text-[#E10600]">Squad ${escapeHtml(app.squadCode)}</span>` : ''}</div>
-                ${app.github ? `<div><span class="text-zinc-500">GitHub:</span> <a href="${escapeHtml(app.github)}" target="_blank" rel="noopener noreferrer" class="text-[#E10600] hover:underline font-mono break-all">${escapeHtml(app.github)}</a></div>` : ''}
-                ${app.pitch ? `<div class="pt-1 text-zinc-400 italic">"${escapeHtml(app.pitch)}"</div>` : ''}
+                <div><span class="text-zinc-500">Role:</span> ${escapeHtml(app.role)} ${app.squadCode ? `• <span class="font-mono text-[#D20000] dark:text-[#E10600]">Squad ${escapeHtml(app.squadCode)}</span>` : ''}</div>
+                ${app.github ? `<div><span class="text-zinc-500">GitHub:</span> <a href="${escapeHtml(app.github)}" target="_blank" rel="noopener noreferrer" class="text-[#D20000] dark:text-[#E10600] hover:underline font-mono break-all">${escapeHtml(app.github)}</a></div>` : ''}
+                ${app.pitch ? `<div class="pt-1 italic">"${escapeHtml(app.pitch)}"</div>` : ''}
               </div>
 
               <div class="flex items-center gap-2">
-                <button type="button" onclick="handleUpdateAppStatus('${escapeHtml(app.passId)}', 'CONFIRMED')" class="flex-1 py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-700/50 text-emerald-300 text-xs font-bold transition">Approve</button>
-                <button type="button" onclick="handleUpdateAppStatus('${escapeHtml(app.passId)}', 'REJECTED')" class="flex-1 py-2 rounded-xl bg-red-950/50 hover:bg-red-950 border border-red-900/60 text-red-300 text-xs font-bold transition">Reject</button>
+                <button type="button" onclick="handleUpdateAppStatus('${escapeHtml(app.passId)}', 'CONFIRMED')" class="flex-1 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-600/20 hover:bg-emerald-100 dark:hover:bg-emerald-600/30 border border-emerald-200 dark:border-emerald-700/50 text-emerald-700 dark:text-emerald-300 text-xs font-bold transition">Approve</button>
+                <button type="button" onclick="handleUpdateAppStatus('${escapeHtml(app.passId)}', 'REJECTED')" class="flex-1 py-2 rounded-xl bg-red-50 dark:bg-red-950/50 hover:bg-red-100 dark:hover:bg-red-950 border border-red-200 dark:border-red-900/60 text-red-700 dark:text-red-300 text-xs font-bold transition">Reject</button>
               </div>
             </div>
           `
@@ -1622,42 +1671,42 @@ function renderAdminScannerTab() {
 
   return `
     <div class="max-w-xl mx-auto space-y-5">
-      <div class="bg-[#18181B] border border-[#27272A] rounded-2xl p-5 space-y-4">
+      <div class="kuri-card border rounded-2xl p-5 space-y-4">
         <div class="flex items-center justify-between">
           <div>
-            <h2 class="text-base font-extrabold text-white">Door Check-In Scanner</h2>
-            <p class="text-xs text-zinc-400">Scan attendee QR codes or verify Pass IDs manually</p>
+            <h2 class="text-base font-extrabold kuri-text-primary">Door Check-In Scanner</h2>
+            <p class="text-xs kuri-text-secondary">Scan attendee QR codes or verify Pass IDs manually</p>
           </div>
           <div class="text-right">
-            <div class="text-lg font-extrabold font-mono text-emerald-400">${checkedIn} / ${confirmed.length}</div>
+            <div class="text-lg font-extrabold font-mono text-emerald-600 dark:text-emerald-400">${checkedIn} / ${confirmed.length}</div>
             <div class="text-[10px] text-zinc-500 uppercase">Checked In</div>
           </div>
         </div>
 
         <div>
-          <label class="block text-[11px] font-semibold text-zinc-400 mb-1">Active Event Filter</label>
-          <select onchange="setScannerEvent(this.value)" class="w-full bg-black border border-zinc-800 rounded-xl px-3 py-2.5 text-xs text-white outline-none">
+          <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Active Event Filter</label>
+          <select onchange="setScannerEvent(this.value)" class="w-full kuri-input border rounded-xl px-3 py-2.5 text-xs outline-none">
             <option value="ALL" ${adminState.scannerEventId === 'ALL' ? 'selected' : ''}>All Confirmed Events</option>
             ${events.map((e) => `<option value="${escapeHtml(e.id)}" ${adminState.scannerEventId === e.id ? 'selected' : ''}>${escapeHtml(e.title)}</option>`).join('')}
           </select>
         </div>
 
-        <button type="button" onclick="handleScanQr()" class="w-full py-3.5 rounded-xl bg-[#C80000] hover:bg-[#E10600] text-white text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-2 transition shadow-lg shadow-red-950/50">
+        <button type="button" onclick="handleScanQr()" class="w-full py-3.5 rounded-xl bg-[#D20000] hover:bg-[#B91C1C] dark:hover:bg-[#E10600] text-white text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-2 transition shadow-lg shadow-red-950/30">
           <i data-lucide="qr-code" class="w-4 h-4"></i>
           <span>Open Telegram QR Scanner</span>
         </button>
 
-        <div class="space-y-2 pt-2 border-t border-zinc-800">
-          <label class="block text-[11px] font-semibold text-zinc-400">Manual Pass ID / QR JSON</label>
+        <div class="space-y-2 pt-2 border-t border-zinc-200 dark:border-zinc-800">
+          <label class="block text-[11px] font-semibold kuri-text-secondary">Manual Pass ID / QR JSON</label>
           <div class="flex gap-2">
-            <input id="adminScanInput" type="text" placeholder="KCE-2026-XXXX" class="flex-1 bg-black border border-zinc-800 focus:border-[#C80000] rounded-xl px-3 py-2.5 text-xs font-mono text-white uppercase outline-none" />
-            <button type="button" onclick="handleManualCheckIn()" class="px-4 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white text-xs font-bold transition">Verify</button>
+            <input id="adminScanInput" type="text" placeholder="KCE-2026-XXXX" class="flex-1 kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-xs font-mono uppercase outline-none" />
+            <button type="button" onclick="handleManualCheckIn()" class="px-4 py-2.5 rounded-xl kuri-surface border kuri-text-primary hover:opacity-85 text-xs font-bold transition">Verify</button>
           </div>
         </div>
 
         ${
           adminState.lastScanResult
-            ? `<div class="rounded-xl p-3 border text-xs ${adminState.lastScanResult.ok ? 'bg-emerald-950/40 border-emerald-800/60 text-emerald-300' : 'bg-red-950/40 border-red-900/60 text-red-300'}">${escapeHtml(adminState.lastScanResult.message)}</div>`
+            ? `<div class="rounded-xl p-3 border text-xs ${adminState.lastScanResult.ok ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-300' : 'bg-red-50 dark:bg-red-950/40 border-red-200 dark:border-red-900/60 text-red-700 dark:text-red-300'}">${escapeHtml(adminState.lastScanResult.message)}</div>`
             : ''
         }
       </div>
@@ -1687,22 +1736,26 @@ function renderAdminApp() {
   const confirmedCount = allApps.filter((a) => a.status === 'CONFIRMED').length;
   const checkedInCount = allApps.filter((a) => a.checkedIn).length;
   const orgInitials = String(adminState.auth.organizer || 'KO').slice(0, 2).toUpperCase();
+  const isDark = document.documentElement.classList.contains('dark');
 
   root.innerHTML = `
-    <div class="min-h-screen bg-black text-white flex flex-col">
-      <header class="sticky top-0 z-30 bg-black/95 backdrop-blur-md border-b border-zinc-900">
+    <div class="min-h-screen flex flex-col">
+      <header class="sticky top-0 z-30 kuri-header border-b transition-colors">
         <div class="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <div class="flex items-center gap-3">
-            <a href="index.html" class="flex items-center">${KURI_SVG_LOGO}</a>
-            <span class="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#C80000]/20 border border-[#C80000]/40 text-[10px] font-mono font-bold uppercase tracking-wider text-[#E10600]">ORGANIZER CONSOLE</span>
+            <a href="index.html" class="flex items-center">${KURI_LOGO_IMG}</a>
+            <span class="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#D20000]/10 dark:bg-[#C80000]/20 border border-[#D20000]/30 text-[10px] font-mono font-bold uppercase tracking-wider text-[#D20000] dark:text-[#E10600]">ORGANIZER CONSOLE</span>
           </div>
 
           <div class="flex items-center gap-2">
-            <div class="hidden sm:flex items-center gap-2 bg-zinc-900/90 border border-zinc-800 pl-1.5 pr-3 py-1 rounded-full">
-              <div class="w-6 h-6 rounded-full bg-gradient-to-br from-[#C80000] to-zinc-800 flex items-center justify-center text-[10px] font-bold text-white border border-red-500/30">${escapeHtml(orgInitials)}</div>
-              <span class="text-[11px] font-mono text-zinc-300">${escapeHtml(adminState.auth.organizer)}</span>
+            <button id="themeToggleBtn" onclick="toggleTheme()" aria-label="Toggle theme" title="Switch Light / Dark Mode" class="w-8 h-8 rounded-full kuri-surface border flex items-center justify-center kuri-text-secondary hover:text-[#D20000] transition active:scale-95">
+              <i data-lucide="${isDark ? 'sun' : 'moon'}" id="themeToggleIcon" class="w-4 h-4"></i>
+            </button>
+            <div class="hidden sm:flex items-center gap-2 kuri-surface border pl-1.5 pr-3 py-1 rounded-full">
+              <div class="w-6 h-6 rounded-full bg-gradient-to-br from-[#D20000] to-zinc-800 flex items-center justify-center text-[10px] font-bold text-white border border-red-500/30">${escapeHtml(orgInitials)}</div>
+              <span class="text-[11px] font-mono kuri-text-primary">${escapeHtml(adminState.auth.organizer)}</span>
             </div>
-            <button type="button" onclick="handleAdminSignOut()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-800 text-xs font-semibold text-zinc-300 transition active:scale-95">
+            <button type="button" onclick="handleAdminSignOut()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full kuri-surface border text-xs font-semibold kuri-text-primary hover:opacity-85 transition active:scale-95">
               <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
               <span>Sign Out</span>
             </button>
@@ -1712,32 +1765,32 @@ function renderAdminApp() {
 
       <div class="max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6 flex-1">
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <div class="bg-black/70 border border-zinc-800 rounded-xl p-3.5">
+          <div class="kuri-card border rounded-xl p-3.5">
             <div class="text-[10px] font-mono text-zinc-500 uppercase tracking-wider">Open Events</div>
-            <div class="text-xl font-extrabold font-mono text-white mt-0.5">${openCount}</div>
+            <div class="text-xl font-extrabold font-mono kuri-text-primary mt-0.5">${openCount}</div>
           </div>
-          <div class="bg-black/70 border border-zinc-800 rounded-xl p-3.5">
+          <div class="kuri-card border rounded-xl p-3.5">
             <div class="text-[10px] font-mono text-zinc-500 uppercase tracking-wider">Total Applicants</div>
-            <div class="text-xl font-extrabold font-mono text-white mt-0.5">${allApps.length}</div>
+            <div class="text-xl font-extrabold font-mono kuri-text-primary mt-0.5">${allApps.length}</div>
           </div>
-          <div class="bg-black/70 border border-zinc-800 rounded-xl p-3.5">
+          <div class="kuri-card border rounded-xl p-3.5">
             <div class="text-[10px] font-mono text-zinc-500 uppercase tracking-wider">Confirmed</div>
-            <div class="text-xl font-extrabold font-mono text-emerald-400 mt-0.5">${confirmedCount}</div>
+            <div class="text-xl font-extrabold font-mono text-emerald-600 dark:text-emerald-400 mt-0.5">${confirmedCount}</div>
           </div>
-          <div class="bg-black/70 border border-zinc-800 rounded-xl p-3.5">
+          <div class="kuri-card border rounded-xl p-3.5">
             <div class="text-[10px] font-mono text-zinc-500 uppercase tracking-wider">Checked In</div>
-            <div class="text-xl font-extrabold font-mono text-[#E10600] mt-0.5">${checkedInCount}</div>
+            <div class="text-xl font-extrabold font-mono text-[#D20000] dark:text-[#E10600] mt-0.5">${checkedInCount}</div>
           </div>
         </div>
 
-        <div class="flex flex-wrap gap-2 border-b border-zinc-900 pb-4">
+        <div class="flex flex-wrap gap-2 border-b border-zinc-200 dark:border-zinc-900 pb-4">
           ${tabs
             .map(
               (t) => `
             <button type="button" onclick="switchAdminTab('${t.id}')" class="inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs font-bold transition active:scale-95 ${
               adminState.activeTab === t.id
-                ? 'bg-[#C80000] text-white shadow-md shadow-red-950/50'
-                : 'bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-800 text-zinc-400 hover:text-white'
+                ? 'bg-[#D20000] text-white shadow-md shadow-red-950/30'
+                : 'kuri-surface border kuri-text-secondary hover:opacity-85'
             }">
               <i data-lucide="${t.icon}" class="w-4 h-4"></i>
               <span>${t.label}</span>
@@ -2017,6 +2070,25 @@ function handleManualCheckIn() {
  * ========================================================================== */
 
 function bootstrap() {
+  applyTheme(resolveInitialTheme());
+
+  const tg = window.Telegram?.WebApp;
+  if (tg && typeof tg.onEvent === 'function') {
+    try {
+      tg.onEvent('themeChanged', () => {
+        try {
+          if (!localStorage.getItem(THEME_STORAGE_KEY)) {
+            applyTheme(getTelegramColorScheme() || 'dark');
+          }
+        } catch {
+          applyTheme(getTelegramColorScheme() || 'dark');
+        }
+      });
+    } catch {
+      // Ignore on unsupported clients
+    }
+  }
+
   if (document.getElementById('landingEventsRoot')) {
     if (window.lucide) window.lucide.createIcons();
     renderLandingEvents();
@@ -2054,6 +2126,7 @@ function bootstrap() {
 }
 
 Object.assign(window, {
+  toggleTheme,
   switchTab,
   openEventDetail,
   handleTopLeftAction,

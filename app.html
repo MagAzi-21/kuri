@@ -36,14 +36,9 @@
           },
           colors: {
             kuri: {
-              bg: '#000000',
-              surface: '#111113',
-              card: '#18181B',
-              border: '#27272A',
               red: '#D20000',
               crimson: '#C80000',
               bright: '#E10600',
-              muted: '#A1A1AA',
             },
           },
         },
@@ -53,31 +48,34 @@
 
   <link rel="stylesheet" href="css/styles.css" />
 </head>
-<body class="tma-body bg-black text-white">
+<body class="tma-body">
 
   <!-- Telegram Mini App Shell -->
   <div class="tma-shell" id="tmaShell">
 
     <!-- Kuri Brand Header -->
-    <header class="bg-black/95 backdrop-blur-md border-b border-zinc-900 px-4 py-3 flex items-center justify-between shrink-0 z-20">
-      <div class="flex items-center gap-2.5 cursor-pointer" onclick="switchTab('events')">
-        <svg width="132" height="32" viewBox="0 0 264 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="Kuri Creatives and Events">
-          <path d="M8 14C8 10.6863 10.6863 8 14 8C16.4 8 18.55 9.42 19.48 11.63L26.5 28.2L44.2 10.2C45.7 8.7 47.7 7.8 49.8 7.8H56C59.3137 7.8 62 10.4863 62 13.8V24.5C62 27.8137 59.3137 30.5 56 30.5H36.8L58.9 43.2C60.8 44.3 62 46.3 62 48.5V52C62 55.3137 59.3137 58 56 58H48.5C46.3 58 44.2 56.9 43 55.1L27 32.5V52C27 55.3137 24.3137 58 21 58H14C10.6863 58 8 55.3137 8 52V14Z" fill="#D20000"/>
-          <text x="74" y="42" fill="#FFFFFF" font-family="'Plus Jakarta Sans', sans-serif" font-weight="800" font-size="37" letter-spacing="-1.5">kuri</text>
-          <text x="76" y="55" fill="#A1A1AA" font-family="'Plus Jakarta Sans', sans-serif" font-weight="600" font-size="8.2" letter-spacing="1.8">CREATIVES AND EVENTS</text>
-        </svg>
+    <header class="kuri-header border-b px-4 py-3 flex items-center justify-between shrink-0 z-20 transition-colors">
+      <div class="flex items-center cursor-pointer" onclick="switchTab('events')">
+        <img src="assets/darkmode-logo.png" alt="Kuri Creatives and Events" class="logo-dark kuri-logo-img" />
+        <img src="assets/main-logo.png" alt="Kuri Creatives and Events" class="logo-light kuri-logo-img" />
       </div>
 
-      <!-- Logged-in Telegram User Pill -->
-      <button onclick="switchTab('profile')" class="flex items-center gap-2 bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-800 pl-1.5 pr-2.5 py-1 rounded-full transition active:scale-95">
-        <div class="w-6 h-6 rounded-full bg-gradient-to-br from-[#C80000] to-zinc-800 flex items-center justify-center text-[11px] font-bold text-white border border-red-500/30 overflow-hidden" id="headerAvatar">
-          KB
-        </div>
-        <div class="text-left">
-          <div class="text-[11px] font-semibold text-white leading-none" id="headerUserName">Builder</div>
-          <div class="text-[9px] font-mono text-zinc-400 leading-tight" id="headerUserHandle">@kuri_builder</div>
-        </div>
-      </button>
+      <div class="flex items-center gap-2">
+        <button id="themeToggleBtn" onclick="toggleTheme()" aria-label="Toggle theme" title="Switch Light / Dark Mode" class="w-8 h-8 rounded-full kuri-surface border flex items-center justify-center kuri-text-secondary hover:text-[#D20000] transition active:scale-95">
+          <i data-lucide="sun" id="themeToggleIcon" class="w-4 h-4"></i>
+        </button>
+
+        <!-- Logged-in Telegram User Pill -->
+        <button onclick="switchTab('profile')" class="flex items-center gap-2 kuri-surface border pl-1.5 pr-2.5 py-1 rounded-full transition active:scale-95">
+          <div class="w-6 h-6 rounded-full bg-gradient-to-br from-[#D20000] to-zinc-800 flex items-center justify-center text-[11px] font-bold text-white border border-red-500/30 overflow-hidden" id="headerAvatar">
+            KB
+          </div>
+          <div class="text-left">
+            <div class="text-[11px] font-semibold kuri-text-primary leading-none" id="headerUserName">Guest</div>
+            <div class="text-[9px] font-mono kuri-text-secondary leading-tight" id="headerUserHandle">@guest</div>
+          </div>
+        </button>
+      </div>
     </header>
 
     <!-- Main Scrollable Viewport -->
@@ -87,33 +85,33 @@
 
     <!-- Toast Notification Banner -->
     <div id="toastBanner" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 transition-all duration-200 max-w-[380px] w-[90%]">
-      <div class="bg-zinc-900 border border-zinc-700 text-white px-4 py-3 rounded-xl shadow-2xl flex items-center gap-2.5 text-xs font-medium">
-        <span class="w-2 h-2 rounded-full bg-[#C80000] shrink-0"></span>
+      <div class="kuri-card border kuri-text-primary px-4 py-3 rounded-xl shadow-2xl flex items-center gap-2.5 text-xs font-medium">
+        <span class="w-2 h-2 rounded-full bg-[#D20000] shrink-0"></span>
         <span id="toastText">Notification</span>
       </div>
     </div>
 
     <!-- Fixed Bottom Navigation Bar -->
-    <nav id="bottomNav" class="bg-[#0c0c0e]/95 backdrop-blur-lg border-t border-zinc-900 px-2 py-2 grid grid-cols-4 gap-1 shrink-0 z-30">
-      <button onclick="switchTab('events')" data-tab="events" class="nav-btn flex flex-col items-center justify-center py-1.5 rounded-xl transition active:scale-95 text-[#C80000]">
+    <nav id="bottomNav" class="kuri-header border-t px-2 py-2 grid grid-cols-4 gap-1 shrink-0 z-30 transition-colors">
+      <button onclick="switchTab('events')" data-tab="events" class="nav-btn flex flex-col items-center justify-center py-1.5 rounded-xl transition active:scale-95 text-[#D20000]">
         <i data-lucide="calendar" class="w-5 h-5 mb-1"></i>
         <span class="text-[10px] font-semibold tracking-wide">Events</span>
       </button>
 
-      <button onclick="switchTab('runs')" data-tab="runs" class="nav-btn flex flex-col items-center justify-center py-1.5 rounded-xl transition active:scale-95 text-zinc-500 hover:text-zinc-300">
+      <button onclick="switchTab('runs')" data-tab="runs" class="nav-btn flex flex-col items-center justify-center py-1.5 rounded-xl transition active:scale-95 text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-300">
         <i data-lucide="terminal" class="w-5 h-5 mb-1"></i>
         <span class="text-[10px] font-semibold tracking-wide">Runs</span>
       </button>
 
-      <button onclick="switchTab('passes')" data-tab="passes" class="nav-btn relative flex flex-col items-center justify-center py-1.5 rounded-xl transition active:scale-95 text-zinc-500 hover:text-zinc-300">
+      <button onclick="switchTab('passes')" data-tab="passes" class="nav-btn relative flex flex-col items-center justify-center py-1.5 rounded-xl transition active:scale-95 text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-300">
         <div class="relative">
           <i data-lucide="qr-code" class="w-5 h-5 mb-1"></i>
-          <span id="passBadgeCount" class="hidden absolute -top-1 -right-2 bg-[#C80000] text-white font-mono text-[9px] font-bold px-1.5 rounded-full leading-4">0</span>
+          <span id="passBadgeCount" class="hidden absolute -top-1 -right-2 bg-[#D20000] text-white font-mono text-[9px] font-bold px-1.5 rounded-full leading-4">0</span>
         </div>
         <span class="text-[10px] font-semibold tracking-wide">My Pass</span>
       </button>
 
-      <button onclick="switchTab('profile')" data-tab="profile" class="nav-btn flex flex-col items-center justify-center py-1.5 rounded-xl transition active:scale-95 text-zinc-500 hover:text-zinc-300">
+      <button onclick="switchTab('profile')" data-tab="profile" class="nav-btn flex flex-col items-center justify-center py-1.5 rounded-xl transition active:scale-95 text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-300">
         <i data-lucide="user" class="w-5 h-5 mb-1"></i>
         <span class="text-[10px] font-semibold tracking-wide">Profile</span>
       </button>

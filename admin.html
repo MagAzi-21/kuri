@@ -33,14 +33,9 @@
           },
           colors: {
             kuri: {
-              bg: '#000000',
-              surface: '#111113',
-              card: '#18181B',
-              border: '#27272A',
               red: '#D20000',
               crimson: '#C80000',
               bright: '#E10600',
-              muted: '#A1A1AA',
             },
           },
         },
@@ -50,14 +45,14 @@
 
   <link rel="stylesheet" href="css/styles.css" />
 </head>
-<body class="bg-black text-white font-sans antialiased">
+<body class="font-sans antialiased">
 
   <div id="adminRoot"></div>
 
   <!-- Toast Banner -->
   <div id="adminToast" class="fixed top-6 right-6 z-50 pointer-events-none opacity-0 -translate-y-2 transition-all duration-200 max-w-sm">
-    <div class="bg-zinc-900 border border-zinc-700 text-white px-4 py-3 rounded-xl shadow-2xl flex items-center gap-2.5 text-xs font-medium">
-      <span class="w-2 h-2 rounded-full bg-[#C80000] shrink-0"></span>
+    <div class="kuri-card border kuri-text-primary px-4 py-3 rounded-xl shadow-2xl flex items-center gap-2.5 text-xs font-medium">
+      <span class="w-2 h-2 rounded-full bg-[#D20000] shrink-0"></span>
       <span id="adminToastText">Notification</span>
     </div>
   </div>

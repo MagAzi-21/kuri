@@ -21,6 +21,28 @@ function getInitData() {
   return getWebApp()?.initData || '';
 }
 
+function getTelegramColorScheme() {
+  const scheme = getWebApp()?.colorScheme;
+  return scheme === 'light' || scheme === 'dark' ? scheme : null;
+}
+
+function setTelegramThemeColors(theme) {
+  const tg = getWebApp();
+  if (!tg) return;
+  const headerColor = theme === 'light' ? '#ffffff' : '#000000';
+  const bgColor = theme === 'light' ? '#fafafa' : '#000000';
+  try {
+    if (typeof tg.setHeaderColor === 'function') {
+      tg.setHeaderColor(headerColor);
+    }
+    if (typeof tg.setBackgroundColor === 'function') {
+      tg.setBackgroundColor(bgColor);
+    }
+  } catch (err) {
+    console.warn('[TMA] Unable to update Telegram theme colors:', err);
+  }
+}
+
 function initTelegram() {
   const tg = getWebApp();
   const rawUser = tg?.initDataUnsafe?.user;
@@ -30,12 +52,7 @@ function initTelegram() {
     try {
       tg.ready();
       tg.expand();
-      if (typeof tg.setHeaderColor === 'function') {
-        tg.setHeaderColor('#000000');
-      }
-      if (typeof tg.setBackgroundColor === 'function') {
-        tg.setBackgroundColor('#000000');
-      }
+      setTelegramThemeColors(getTelegramColorScheme() || 'dark');
     } catch (err) {
       console.warn('[TMA] Telegram SDK fallback mode active:', err);
     }
@@ -152,6 +169,8 @@ function closeMiniApp() {
 window.KuriNewTelegram = {
   initTelegram,
   getInitData,
+  getTelegramColorScheme,
+  setTelegramThemeColors,
   hapticImpact,
   hapticNotification,
   showBackButton,

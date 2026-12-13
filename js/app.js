@@ -28,7 +28,6 @@ const {
   hapticImpact,
   hapticNotification,
   showBackButton,
-  hideBackButton,
   openTelegramLink,
   showScanQrPopup,
   closeMiniApp,
@@ -162,6 +161,21 @@ function renderLandingEvents() {
   if (!root) return;
 
   const openEvents = getOpenEvents();
+  const totalPasses = getApplications().length;
+
+  const statEventsEl = document.getElementById('heroStatEvents');
+  const statPassesEl = document.getElementById('heroStatPasses');
+  const bentoCountEl = document.getElementById('heroBentoCount');
+  const bentoLabelEl = document.getElementById('heroBentoLabel');
+  if (statEventsEl) statEventsEl.textContent = String(openEvents.length);
+  if (statPassesEl) statPassesEl.textContent = String(totalPasses);
+  if (bentoCountEl) bentoCountEl.textContent = openEvents.length > 0 ? `${openEvents.length} Open` : 'Standby';
+  if (bentoLabelEl) {
+    bentoLabelEl.textContent =
+      openEvents.length > 0
+        ? `Next: ${openEvents[0].title}`
+        : 'Follow @KuriCreatives for the next cohort announcement';
+  }
 
   if (openEvents.length === 0) {
     root.innerHTML = `
@@ -193,8 +207,8 @@ function renderLandingEvents() {
       <div class="absolute -right-8 -top-8 w-36 h-36 bg-[#D20000]/10 dark:bg-[#C80000]/15 rounded-full blur-2xl pointer-events-none"></div>
       <div class="grid md:grid-cols-2 gap-6 items-center relative z-10">
         <div class="space-y-3">
-          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#D20000] text-white text-[10px] font-mono font-bold uppercase tracking-wider">
-            <i data-lucide="zap" class="w-3 h-3"></i> Next Upcoming Event
+          <span class="inline-flex items-center px-2.5 py-1 rounded-full bg-[#D20000] text-white text-[10px] font-mono font-bold uppercase tracking-wider">
+            Next Upcoming Event
           </span>
           <h3 class="text-xl sm:text-2xl font-extrabold tracking-tight kuri-text-primary">${escapeHtml(nearest.title)}</h3>
           <p class="text-xs sm:text-sm kuri-text-secondary leading-relaxed">${escapeHtml(nearest.overview)}</p>
@@ -242,7 +256,7 @@ function renderLandingEvents() {
           const cap = Number(ev.capacity) || 100;
           const pct = Math.min(100, Math.round((count / cap) * 100));
           return `
-            <div class="kuri-card border rounded-2xl p-5 flex flex-col justify-between space-y-4 transition hover:border-[#D20000]/40">
+            <div class="glass-card rounded-2xl p-5 flex flex-col justify-between space-y-4">
               <div class="space-y-3">
                 <div class="flex items-center justify-between gap-2">
                   <span class="px-2.5 py-0.5 rounded-md text-[10px] font-mono font-bold uppercase tracking-wider bg-[#D20000]/10 dark:bg-[#C80000]/20 text-[#D20000] dark:text-[#E10600] border border-[#D20000]/30">
@@ -353,8 +367,8 @@ function renderMiniAppEventsView() {
       <div class="relative rounded-2xl kuri-surface border border-[#D20000]/40 p-4 overflow-hidden shadow-md">
         <div class="absolute -right-8 -top-8 w-36 h-36 bg-[#D20000]/10 dark:bg-[#C80000]/15 rounded-full blur-2xl pointer-events-none"></div>
         <div class="flex items-center justify-between gap-2 mb-3">
-          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#D20000] text-white text-[10px] font-bold uppercase tracking-wider">
-            <i data-lucide="zap" class="w-3 h-3"></i> Featured Event
+          <span class="inline-flex items-center px-2.5 py-1 rounded-full bg-[#D20000] text-white text-[10px] font-bold uppercase tracking-wider">
+            Featured Event
           </span>
           <span class="text-[11px] font-mono kuri-text-secondary">${escapeHtml(featured.city || 'Ethiopia')}</span>
         </div>
@@ -950,11 +964,7 @@ function updatePassBadge() {
 }
 
 function updateChromeButtons() {
-  if (appState.activeEventId) {
-    showBackButton(handleTopLeftAction);
-  } else {
-    hideBackButton();
-  }
+  if (appState.isTelegramEnv) showBackButton(handleTopLeftAction);
 
   document.querySelectorAll('.nav-btn').forEach((btn) => {
     const isCurrent = !appState.activeEventId && btn.dataset.tab === appState.activeTab;
@@ -1071,6 +1081,21 @@ function handleTopLeftAction() {
   } else if (!closeMiniApp()) {
     showToast('Telegram Mini App minimized');
   }
+}
+
+function handleAppBack() {
+  if (appState.activeEventId) {
+    handleTopLeftAction();
+    return;
+  }
+
+  hapticImpact('light');
+  if (appState.isTelegramEnv && closeMiniApp()) return;
+  if (window.history.length > 1) {
+    window.history.back();
+    return;
+  }
+  window.location.assign('index.html');
 }
 
 function setFilter(filter) {
@@ -1450,7 +1475,7 @@ function renderAdminEventsTab(visibleEvents, isSuperAdmin) {
 
           <div>
             <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Category</label>
-            <select id="evCategory" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none">
+            <select id="evCategory" aria-label="Category" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none">
               <option value="Workshop">Workshop</option>
               <option value="Hackathon / Run">Hackathon / Run</option>
               <option value="Creative Lab">Creative Lab</option>
@@ -1459,7 +1484,7 @@ function renderAdminEventsTab(visibleEvents, isSuperAdmin) {
 
           <div>
             <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Event Type</label>
-            <select id="evType" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none">
+            <select id="evType" aria-label="Event Type" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none">
               <option value="event">Workshop / Individual Event</option>
               <option value="run">Hackathon / Run (Squads)</option>
             </select>
@@ -1492,7 +1517,7 @@ function renderAdminEventsTab(visibleEvents, isSuperAdmin) {
 
           <div>
             <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Approval Mode</label>
-            <select id="evApprovalMode" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none">
+            <select id="evApprovalMode" aria-label="Approval Mode" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none">
               <option value="auto">Auto-Confirm Pass</option>
               <option value="manual">Manual Organizer Review</option>
             </select>
@@ -1593,7 +1618,7 @@ function renderAdminEventsTab(visibleEvents, isSuperAdmin) {
         ${
           isSuperAdmin
             ? `
-          <select onchange="setOrganizerFilter(this.value)" class="w-full kuri-input border rounded-xl px-3 py-2 text-base sm:text-xs outline-none">
+          <select aria-label="Organizer Filter" onchange="setOrganizerFilter(this.value)" class="w-full kuri-input border rounded-xl px-3 py-2 text-base sm:text-xs outline-none">
             <option value="ALL" ${adminState.filterOrganizerId === 'ALL' ? 'selected' : ''}>All Organizers</option>
             <option value="super_admin" ${adminState.filterOrganizerId === 'super_admin' ? 'selected' : ''}>Kuri Platform HQ (Super Admin)</option>
             ${organizers
@@ -1692,7 +1717,7 @@ function renderAdminApplicantsTab(visibleEvents, visibleApps, isSuperAdmin) {
           ${
             isSuperAdmin
               ? `
-            <select onchange="setOrganizerFilter(this.value)" class="w-full sm:w-auto kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none">
+            <select aria-label="Organizer Filter" onchange="setOrganizerFilter(this.value)" class="w-full sm:w-auto kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none">
               <option value="ALL" ${adminState.filterOrganizerId === 'ALL' ? 'selected' : ''}>All Organizers</option>
               <option value="super_admin" ${adminState.filterOrganizerId === 'super_admin' ? 'selected' : ''}>Kuri Platform HQ</option>
               ${organizers.map((o) => `<option value="${escapeHtml(o.id)}" ${adminState.filterOrganizerId === o.id ? 'selected' : ''}>${escapeHtml(o.orgName)}</option>`).join('')}
@@ -1700,12 +1725,12 @@ function renderAdminApplicantsTab(visibleEvents, visibleApps, isSuperAdmin) {
           `
               : ''
           }
-          <select onchange="setApplicantEventFilter(this.value)" class="w-full sm:w-auto kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none">
+          <select aria-label="Event Filter" onchange="setApplicantEventFilter(this.value)" class="w-full sm:w-auto kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none">
             <option value="ALL" ${adminState.filterEventId === 'ALL' ? 'selected' : ''}>All Events</option>
             ${events.map((e) => `<option value="${escapeHtml(e.id)}" ${adminState.filterEventId === e.id ? 'selected' : ''}>${escapeHtml(e.title)}</option>`).join('')}
           </select>
 
-          <select onchange="setApplicantStatusFilter(this.value)" class="w-full sm:w-auto kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none">
+          <select aria-label="Status Filter" onchange="setApplicantStatusFilter(this.value)" class="w-full sm:w-auto kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none">
             ${['ALL', 'UNDER REVIEW', 'CONFIRMED', 'REJECTED'].map((st) => `<option value="${st}" ${adminState.filterStatus === st ? 'selected' : ''}>${st}</option>`).join('')}
           </select>
 
@@ -1849,7 +1874,7 @@ function renderAdminScannerTab(visibleEvents, visibleApps) {
 
         <div>
           <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Active Event Filter</label>
-          <select onchange="setScannerEvent(this.value)" class="w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none">
+          <select aria-label="Active Event Filter" onchange="setScannerEvent(this.value)" class="w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none">
             <option value="ALL" ${adminState.scannerEventId === 'ALL' ? 'selected' : ''}>All Confirmed Events</option>
             ${events.map((e) => `<option value="${escapeHtml(e.id)}" ${adminState.scannerEventId === e.id ? 'selected' : ''}>${escapeHtml(e.title)}</option>`).join('')}
           </select>
@@ -1898,7 +1923,7 @@ function renderAdminOrganizersTab() {
         organizers.length === 0
           ? `
         <div class="kuri-surface border rounded-2xl p-10 text-center space-y-2">
-          <i data-lucide="shield" class="w-7 h-7 text-zinc-500 mx-auto"></i>
+          <i data-lucide="user-check" class="w-7 h-7 text-zinc-500 mx-auto"></i>
           <div class="text-sm font-bold kuri-text-primary">No Organizer Applications Yet</div>
           <p class="text-xs kuri-text-secondary">Partner hosts can request access via "Apply as Organizer" on the Sign-In screen.</p>
         </div>
@@ -1938,6 +1963,228 @@ function renderAdminOrganizersTab() {
     </div>
   `;
 }
+
+function setAdminSelectOpen(wrapper, isOpen) {
+  const trigger = wrapper.querySelector('.kuri-select-trigger');
+  const menu = wrapper.querySelector('.kuri-select-menu');
+  const select = wrapper.querySelector('select');
+  if (!trigger || !menu || !select) return;
+
+  wrapper.classList.toggle('is-open', isOpen);
+  trigger.setAttribute('aria-expanded', String(isOpen));
+  menu.hidden = !isOpen;
+
+  if (isOpen) {
+    setAdminSelectActiveOption(wrapper, select.selectedIndex);
+  } else {
+    trigger.removeAttribute('aria-activedescendant');
+  }
+}
+
+function setAdminSelectActiveOption(wrapper, index) {
+  const trigger = wrapper.querySelector('.kuri-select-trigger');
+  const options = Array.from(wrapper.querySelectorAll('[data-kuri-select-option]'));
+  if (!trigger || options.length === 0) return;
+
+  const enabledOptions = options.filter((option) => option.getAttribute('aria-disabled') !== 'true');
+  if (enabledOptions.length === 0) return;
+
+  let activeOption = options[index];
+  if (!activeOption || activeOption.disabled) activeOption = enabledOptions[0];
+  options.forEach((option) => option.classList.toggle('is-active', option === activeOption));
+  wrapper.dataset.activeIndex = activeOption.dataset.optionIndex;
+  trigger.setAttribute('aria-activedescendant', activeOption.id);
+  activeOption.scrollIntoView({ block: 'nearest' });
+}
+
+function closeAdminSelectMenus(root, exceptWrapper) {
+  root.querySelectorAll('.kuri-select-root.is-open').forEach((wrapper) => {
+    if (wrapper !== exceptWrapper) setAdminSelectOpen(wrapper, false);
+  });
+}
+
+function enhanceAdminSelects(root) {
+  const selects = root.querySelectorAll('select:not([data-kuri-enhanced])');
+  selects.forEach((select) => {
+    const computedStyle = window.getComputedStyle(select);
+    const widthClasses = Array.from(select.classList).filter((className) =>
+      /^(?:(?:sm|md|lg|xl|2xl):)?(?:w-|min-w-|max-w-)/.test(className)
+    );
+    const wrapper = document.createElement('div');
+    wrapper.className = `kuri-select-root ${widthClasses.join(' ')}`.trim();
+
+    const trigger = document.createElement('button');
+    trigger.type = 'button';
+    trigger.className = 'kuri-select-trigger';
+    trigger.setAttribute('role', 'combobox');
+    trigger.setAttribute('aria-haspopup', 'listbox');
+    trigger.setAttribute('aria-expanded', 'false');
+    trigger.setAttribute('aria-label', select.getAttribute('aria-label') || 'Choose an option');
+    trigger.disabled = select.disabled;
+    trigger.style.fontSize = computedStyle.fontSize;
+    trigger.style.fontFamily = computedStyle.fontFamily;
+    trigger.style.fontWeight = computedStyle.fontWeight;
+    trigger.style.lineHeight = computedStyle.lineHeight;
+    trigger.style.letterSpacing = computedStyle.letterSpacing;
+
+    const value = document.createElement('span');
+    value.className = 'kuri-select-value';
+    trigger.appendChild(value);
+
+    const chevron = document.createElement('i');
+    chevron.dataset.lucide = 'chevron-down';
+    chevron.className = 'kuri-select-chevron';
+    trigger.appendChild(chevron);
+
+    const menu = document.createElement('div');
+    menu.id = `kuri-select-menu-${++enhanceAdminSelects.menuId}`;
+    menu.className = 'kuri-select-menu';
+    menu.setAttribute('role', 'listbox');
+    menu.hidden = true;
+    trigger.setAttribute('aria-controls', menu.id);
+
+    Array.from(select.options).forEach((nativeOption, index) => {
+      const option = document.createElement('div');
+      option.id = `${menu.id}-option-${index}`;
+      option.className = 'kuri-select-option';
+      option.setAttribute('role', 'option');
+      option.setAttribute('aria-selected', String(index === select.selectedIndex));
+      option.setAttribute('aria-disabled', String(nativeOption.disabled));
+      option.dataset.kuriSelectOption = 'true';
+      option.dataset.optionIndex = String(index);
+      const label = document.createElement('span');
+      label.textContent = nativeOption.label || nativeOption.textContent.trim();
+      option.appendChild(label);
+
+      const check = document.createElement('i');
+      check.dataset.lucide = 'check';
+      check.className = 'kuri-select-check';
+      option.appendChild(check);
+      menu.appendChild(option);
+    });
+
+    select.dataset.kuriEnhanced = 'true';
+    select.classList.add('kuri-native-select');
+    select.tabIndex = -1;
+    select.setAttribute('aria-hidden', 'true');
+    select.parentNode.insertBefore(wrapper, select);
+    wrapper.append(select, trigger, menu);
+
+    const updateValue = () => {
+      const selectedOption = select.options[select.selectedIndex];
+      value.textContent = selectedOption ? selectedOption.label || selectedOption.textContent.trim() : 'Choose an option';
+      Array.from(menu.children).forEach((option, index) => {
+        option.setAttribute('aria-selected', String(index === select.selectedIndex));
+      });
+    };
+    updateValue();
+    select.addEventListener('change', updateValue);
+  });
+
+  if (root.dataset.kuriSelectEventsBound === 'true') return;
+  root.dataset.kuriSelectEventsBound = 'true';
+
+  root.addEventListener('click', (event) => {
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target) return;
+
+    const option = target.closest('[data-kuri-select-option]');
+    if (option) {
+      const wrapper = option.closest('.kuri-select-root');
+      const select = wrapper && wrapper.querySelector('select');
+      const nextIndex = Number(option.dataset.optionIndex);
+      if (!wrapper || !select || option.getAttribute('aria-disabled') === 'true' || select.disabled) return;
+
+      const changed = select.selectedIndex !== nextIndex;
+      select.selectedIndex = nextIndex;
+      const selectedValue = select.options[nextIndex];
+      const value = wrapper.querySelector('.kuri-select-value');
+      if (value && selectedValue) value.textContent = selectedValue.label || selectedValue.textContent.trim();
+      wrapper.querySelectorAll('[data-kuri-select-option]').forEach((item, index) => {
+        item.setAttribute('aria-selected', String(index === nextIndex));
+      });
+      closeAdminSelectMenus(root);
+      wrapper.querySelector('.kuri-select-trigger')?.focus();
+      if (changed) select.dispatchEvent(new Event('change', { bubbles: true }));
+      return;
+    }
+
+    const trigger = target.closest('.kuri-select-trigger');
+    if (trigger) {
+      const wrapper = trigger.closest('.kuri-select-root');
+      const isOpening = trigger.getAttribute('aria-expanded') !== 'true';
+      closeAdminSelectMenus(root, wrapper);
+      if (wrapper) setAdminSelectOpen(wrapper, isOpening);
+      return;
+    }
+
+    closeAdminSelectMenus(root);
+  });
+
+  root.addEventListener('keydown', (event) => {
+    const trigger = event.target instanceof Element ? event.target.closest('.kuri-select-trigger') : null;
+    if (!trigger) return;
+
+    const wrapper = trigger.closest('.kuri-select-root');
+    const select = wrapper && wrapper.querySelector('select');
+    if (!wrapper || !select) return;
+
+    const isOpen = trigger.getAttribute('aria-expanded') === 'true';
+    const activeIndex = Number(wrapper.dataset.activeIndex ?? select.selectedIndex);
+    const enabledOptions = Array.from(select.options)
+      .map((option, index) => ({ option, index }))
+      .filter(({ option }) => !option.disabled);
+
+    if (event.key === 'Escape') {
+      if (isOpen) {
+        event.preventDefault();
+        setAdminSelectOpen(wrapper, false);
+      }
+    } else if (event.key === 'Tab') {
+      setAdminSelectOpen(wrapper, false);
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      if (!isOpen) {
+        closeAdminSelectMenus(root, wrapper);
+        setAdminSelectOpen(wrapper, true);
+      } else {
+        const direction = event.key === 'ArrowDown' ? 1 : -1;
+        const currentPosition = enabledOptions.findIndex(({ index }) => index === activeIndex);
+        const nextPosition = Math.max(0, Math.min(enabledOptions.length - 1, currentPosition + direction));
+        if (enabledOptions[nextPosition]) setAdminSelectActiveOption(wrapper, enabledOptions[nextPosition].index);
+      }
+    } else if (event.key === 'Home' || event.key === 'End') {
+      event.preventDefault();
+      if (!isOpen) setAdminSelectOpen(wrapper, true);
+      const target = event.key === 'Home' ? enabledOptions[0] : enabledOptions[enabledOptions.length - 1];
+      if (target) setAdminSelectActiveOption(wrapper, target.index);
+    } else if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      if (!isOpen) {
+        setAdminSelectOpen(wrapper, true);
+      } else {
+        const nextIndex = Number(wrapper.dataset.activeIndex);
+        const option = select.options[nextIndex];
+        if (option && !option.disabled) {
+          select.selectedIndex = nextIndex;
+          const value = wrapper.querySelector('.kuri-select-value');
+          if (value) value.textContent = option.label || option.textContent.trim();
+          wrapper.querySelectorAll('[data-kuri-select-option]').forEach((item, index) => {
+            item.setAttribute('aria-selected', String(index === nextIndex));
+          });
+          closeAdminSelectMenus(root);
+          select.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      }
+    }
+  });
+
+  document.addEventListener('click', (event) => {
+    if (event.target instanceof Node && !root.contains(event.target)) closeAdminSelectMenus(root);
+  });
+}
+
+enhanceAdminSelects.menuId = 0;
 
 function renderAdminApp() {
   const root = document.getElementById('adminRoot');
@@ -2076,6 +2323,7 @@ function renderAdminApp() {
     </div>
   `;
 
+  enhanceAdminSelects(root);
   if (window.lucide) window.lucide.createIcons();
 }
 
@@ -2472,6 +2720,7 @@ Object.assign(window, {
   switchTab,
   openEventDetail,
   handleTopLeftAction,
+  handleAppBack,
   setFilter,
   previewJoinSquad,
   openCommunityLink,

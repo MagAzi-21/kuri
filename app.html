@@ -11,10 +11,10 @@
   <!-- Telegram WebApp SDK -->
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
 
-  <!-- Google Fonts: Plus Jakarta Sans & JetBrains Mono -->
+  <!-- Google Fonts: Inter & JetBrains Mono -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
 
   <!-- Tailwind CSS CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
@@ -31,7 +31,7 @@
       theme: {
         extend: {
           fontFamily: {
-            sans: ['"Plus Jakarta Sans"', 'sans-serif'],
+            sans: ['"Neue Haas Grotesk Display Pro"', '"Helvetica Neue"', '"Inter"', 'Arial', 'sans-serif'],
             mono: ['"JetBrains Mono"', 'monospace'],
           },
           colors: {
@@ -55,9 +55,14 @@
 
     <!-- Kuri Brand Header -->
     <header class="kuri-header border-b px-4 py-3 flex items-center justify-between shrink-0 z-20 transition-colors">
-      <div class="flex items-center cursor-pointer" onclick="switchTab('events')">
-        <img src="assets/darkmode-logo.png" alt="Kuri Creatives and Events" class="logo-dark kuri-logo-img" />
-        <img src="assets/main-logo.png" alt="Kuri Creatives and Events" class="logo-light kuri-logo-img" />
+      <div class="flex items-center gap-2 min-w-0">
+        <button type="button" onclick="handleAppBack()" aria-label="Go back" title="Go back" class="w-11 h-11 min-h-[44px] min-w-[44px] shrink-0 rounded-full kuri-surface border flex items-center justify-center kuri-text-secondary hover:text-[#D20000] transition active:scale-95">
+          <i data-lucide="arrow-left" class="w-4 h-4"></i>
+        </button>
+        <div class="flex items-center cursor-pointer" onclick="switchTab('events')">
+          <img src="assets/darkmode-logo.png" alt="Kuri Creatives and Events" class="logo-dark kuri-logo-img" />
+          <img src="assets/main-logo.png" alt="Kuri Creatives and Events" class="logo-light kuri-logo-img" />
+        </div>
       </div>
 
       <div class="flex items-center gap-2">

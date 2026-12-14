@@ -183,6 +183,8 @@ def _handle_action(action, body, telegram_user, project_url, api_key, bot_token)
         cleaned_applicant = {}
         for field, (source, max_length, required) in text_fields.items():
             value = applicant.get(source, "")
+            if value is None and not required:
+                value = ""
             if not isinstance(value, str):
                 raise ValueError(f"Invalid application field: {source}.")
             value = value.strip()

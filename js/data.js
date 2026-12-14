@@ -5,6 +5,13 @@ const STORAGE_KEYS = {
   ORGANIZERS: 'kuri_organizers_v1',
 };
 const LEGACY_MIGRATION_KEY = 'kuri_supabase_legacy_migration_v1';
+const EVENT_POSTER_BUCKET = 'event-posters';
+const MAX_EVENT_POSTER_SIZE = 5 * 1024 * 1024;
+const EVENT_POSTER_EXTENSIONS = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+};
 
 let EVENTS_DATA = [];
 let APPLICATIONS_DATA = [];
@@ -122,10 +129,14 @@ function getEvents() {
 async function saveEvent(eventObj) {
   const events = getEvents();
   const idx = events.findIndex((e) => e.id === eventObj.id);
+  const existing = idx >= 0 ? events[idx] : null;
   const record = {
-    status: 'OPEN',
-    createdAt: new Date().toISOString(),
+    status: existing?.status || 'OPEN',
+    featured: Boolean(existing?.featured),
+    createdAt: existing?.createdAt || new Date().toISOString(),
+    applicantCount: Number(existing?.applicantCount) || 0,
     ...eventObj,
+    id: eventObj.id,
   };
   if (idx >= 0) {
     events[idx] = { ...events[idx], ...record };
@@ -139,12 +150,46 @@ async function saveEvent(eventObj) {
     featured: Boolean(record.featured),
     organizer_id: record.organizerId,
     date_iso: record.dateISO || null,
+    applicant_count: record.applicantCount,
     payload: record,
   }).select('id').single();
   throwOnSupabaseError(error);
   if (!data) throw new Error('The event was not saved.');
   cacheEvents(events);
   return record;
+}
+
+async function uploadEventPoster(file, userId) {
+  const extension = EVENT_POSTER_EXTENSIONS[file?.type];
+  if (!extension) throw new Error('Choose a JPG, PNG, or WebP image for the poster.');
+  if (file.size > MAX_EVENT_POSTER_SIZE) throw new Error('Poster images must be 5 MB or smaller.');
+  if (!userId) throw new Error('Could not identify the signed-in organizer.');
+
+  const path = `${userId}/${Date.now()}-${Math.random().toString(36).slice(2)}.${extension}`;
+  const { data, error } = await requireSupabase()
+    .storage.from(EVENT_POSTER_BUCKET)
+    .upload(path, file, {
+      cacheControl: '3600',
+      contentType: file.type,
+      upsert: false,
+    });
+  throwOnSupabaseError(error);
+  if (!data?.path) throw new Error('The poster image was not uploaded.');
+
+  const { data: publicUrlData } = requireSupabase()
+    .storage.from(EVENT_POSTER_BUCKET)
+    .getPublicUrl(data.path);
+  if (!publicUrlData?.publicUrl) throw new Error('Could not create a public link for the poster.');
+
+  return { path: data.path, url: publicUrlData.publicUrl };
+}
+
+async function deleteEventPoster(path) {
+  if (!path) return;
+  const { error } = await requireSupabase()
+    .storage.from(EVENT_POSTER_BUCKET)
+    .remove([path]);
+  throwOnSupabaseError(error);
 }
 
 async function deleteEvent(eventId) {
@@ -634,6 +679,8 @@ window.KuriNewData = {
   clearAdminCache,
   getEvents,
   saveEvent,
+  uploadEventPoster,
+  deleteEventPoster,
   deleteEvent,
   toggleEventStatus,
   toggleEventFeatured,

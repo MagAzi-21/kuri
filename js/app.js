@@ -2,6 +2,8 @@
 const {
   getEvents,
   saveEvent,
+  uploadEventPoster,
+  deleteEventPoster,
   deleteEvent,
   toggleEventStatus,
   toggleEventFeatured,
@@ -48,6 +50,10 @@ const PRESET_COMMUNITIES = [
     url: 'https://t.me/KuriCreatives',
     defaultChecked: true,
   },
+];
+const DEFAULT_CUSTOM_QUESTIONS = [
+  'I am an active university student or tech builder in Ethiopia',
+  'I will bring a laptop or mobile device for the live session',
 ];
 
 function escapeHtml(value) {
@@ -131,6 +137,13 @@ function formatDateDisplay(datetimeLocal) {
       minute: '2-digit',
     }) + ' EAT'
   );
+}
+
+function formatDateTimeLocal(value) {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value).slice(0, 16);
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }
 
 function slugifyId(title) {
@@ -290,6 +303,7 @@ function renderLandingEvents() {
           <span class="inline-flex items-center px-2.5 py-1 rounded-full bg-[#D20000] text-white text-[10px] font-mono font-bold uppercase tracking-wider">
             Next Upcoming Event
           </span>
+          ${nearest.posterUrl ? `<img src="${escapeHtml(nearest.posterUrl)}" alt="${escapeHtml(nearest.title)} poster" loading="lazy" class="w-full aspect-[16/9] rounded-xl object-cover border border-zinc-200 dark:border-zinc-800" />` : ''}
           <h3 class="text-xl sm:text-2xl font-extrabold tracking-tight kuri-text-primary">${escapeHtml(nearest.title)}</h3>
           <p class="text-xs sm:text-sm kuri-text-secondary leading-relaxed">${escapeHtml(nearest.overview)}</p>
           <div class="flex flex-wrap gap-4 text-xs kuri-text-secondary pt-1">
@@ -453,6 +467,7 @@ function renderMiniAppEventsView() {
           <span class="text-[11px] font-mono kuri-text-secondary">${escapeHtml(featured.city || 'Ethiopia')}</span>
         </div>
 
+        ${featured.posterUrl ? `<img src="${escapeHtml(featured.posterUrl)}" alt="${escapeHtml(featured.title)} poster" loading="lazy" class="w-full aspect-[16/9] rounded-xl object-cover border border-zinc-200 dark:border-zinc-800 mb-3" />` : ''}
         <h1 class="text-lg font-extrabold kuri-text-primary tracking-tight leading-snug mb-1.5">${escapeHtml(featured.title)}</h1>
         <p class="text-xs kuri-text-secondary leading-relaxed mb-3.5 line-clamp-2">${escapeHtml(featured.overview)}</p>
 
@@ -517,6 +532,7 @@ function renderMiniAppEventsView() {
             const alreadyApplied = appState.passes.some((p) => p.eventId === ev.id);
             return `
               <div onclick="openEventDetail('${escapeHtml(ev.id)}')" class="kuri-card border rounded-2xl p-4 cursor-pointer transition active:scale-[0.99] hover:border-[#D20000]/40">
+                ${ev.posterUrl ? `<img src="${escapeHtml(ev.posterUrl)}" alt="${escapeHtml(ev.title)} poster" loading="lazy" class="w-full aspect-[16/9] rounded-xl object-cover border border-zinc-200 dark:border-zinc-800 mb-3" />` : ''}
                 <div class="flex items-center justify-between gap-2 mb-2">
                   <span class="px-2.5 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider ${
                     ev.type === 'run'
@@ -573,6 +589,7 @@ function renderMiniAppRunsView() {
         .map(
           (run) => `
         <div class="kuri-card border rounded-2xl p-4 space-y-4">
+          ${run.posterUrl ? `<img src="${escapeHtml(run.posterUrl)}" alt="${escapeHtml(run.title)} poster" loading="lazy" class="w-full aspect-[16/9] rounded-xl object-cover border border-zinc-200 dark:border-zinc-800" />` : ''}
           <div>
             <span class="inline-block px-2 py-0.5 rounded bg-[#D20000]/10 dark:bg-[#C80000]/20 border border-[#D20000]/30 text-[#D20000] dark:text-[#E10600] font-mono text-[10px] font-bold uppercase mb-1.5">HACKATHON / RUN • OPEN</span>
             <h2 class="text-base font-extrabold kuri-text-primary">${escapeHtml(run.title)}</h2>
@@ -639,6 +656,7 @@ function renderMiniAppEventDetailView(eventId) {
           <span class="px-2.5 py-0.5 rounded-md bg-[#D20000]/10 dark:bg-[#C80000]/20 border border-[#D20000]/30 text-[#D20000] dark:text-[#E10600] text-[10px] font-bold uppercase tracking-wider">${escapeHtml(ev.category)}</span>
           <span class="text-[11px] font-mono kuri-text-secondary">${count}/${cap} Registered</span>
         </div>
+        ${ev.posterUrl ? `<img src="${escapeHtml(ev.posterUrl)}" alt="${escapeHtml(ev.title)} poster" loading="lazy" class="w-full aspect-[16/9] rounded-xl object-cover border border-zinc-200 dark:border-zinc-800" />` : ''}
         <h1 class="text-lg font-extrabold kuri-text-primary leading-snug">${escapeHtml(ev.title)}</h1>
         <p class="text-xs kuri-text-secondary leading-relaxed">${escapeHtml(ev.overview)}</p>
         <div class="pt-2 border-t border-zinc-200 dark:border-zinc-800 space-y-2 text-xs">
@@ -1417,11 +1435,11 @@ const adminState = {
   authMode: 'signin',
   authSuccessMsg: null,
   activeTab: 'events',
+  editingEventId: null,
+  eventPosterFile: null,
+  eventPosterPreviewUrl: null,
   customCommunities: [],
-  customQuestions: [
-    'I am an active university student or tech builder in Ethiopia',
-    'I will bring a laptop or mobile device for the live session',
-  ],
+  customQuestions: [...DEFAULT_CUSTOM_QUESTIONS],
   filterOrganizerId: 'ALL',
   filterEventId: 'ALL',
   filterStatus: 'ALL',
@@ -1450,7 +1468,7 @@ function renderAdminSignInGate() {
           </div>
           <div>
             <h1 class="text-xl font-extrabold tracking-tight kuri-text-primary">${isApply ? 'Apply as Event Organizer' : 'Organizer Sign In'}</h1>
-            <p class="text-xs kuri-text-secondary mt-1">${isApply ? 'Request host access for your club, community, or university.' : 'Sign in as Super Admin or approved Event Organizer.'}</p>
+            <p class="text-xs kuri-text-secondary mt-1">${isApply ? 'Request host access for your club, community, or university. Confirm your email, then wait for Super Admin approval before publishing events.' : 'Sign in as Super Admin or approved Event Organizer.'}</p>
           </div>
         </div>
 
@@ -1491,7 +1509,7 @@ function renderAdminSignInGate() {
               <input id="applyOrgTgId" type="text" inputmode="numeric" required placeholder="e.g. 123456789" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3.5 py-2.5 text-base sm:text-xs font-mono outline-none" />
             </div>
             <div id="adminAuthError" class="hidden text-xs text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900/60 rounded-xl px-3 py-2"></div>
-            <button type="submit" class="w-full py-3.5 min-h-[44px] rounded-xl bg-[#D20000] hover:bg-[#B91C1C] dark:hover:bg-[#E10600] text-white text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-2 transition active:scale-[0.98] shadow-md shadow-red-950/30">
+            <button type="submit" class="w-full py-3.5 min-h-[44px] rounded-xl bg-[#D20000] hover:bg-[#B91C1C] dark:hover:bg-[#E10600] disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-2 transition active:scale-[0.98] shadow-md shadow-red-950/30">
               <i data-lucide="user-plus" class="w-4 h-4"></i>
               <span>Submit Organizer Application</span>
             </button>
@@ -1549,6 +1567,14 @@ function getAdminScopeData() {
 
 function renderAdminEventsTab(visibleEvents, isSuperAdmin) {
   const organizers = getOrganizers();
+  const editingEvent = adminState.editingEventId
+    ? getEvents().find((event) => event.id === adminState.editingEventId)
+    : null;
+  const editingEligibility = Array.isArray(editingEvent?.eligibility) ? editingEvent.eligibility : [];
+  const selectedPresetCommunityIds = new Set(
+    editingEligibility.filter((rule) => rule.type === 'channel').map((rule) => rule.id)
+  );
+  const posterPreviewUrl = adminState.eventPosterPreviewUrl || editingEvent?.posterUrl || '';
   const events =
     isSuperAdmin && adminState.filterOrganizerId !== 'ALL'
       ? visibleEvents.filter((e) => (e.organizerId || 'super_admin') === adminState.filterOrganizerId)
@@ -1559,71 +1585,81 @@ function renderAdminEventsTab(visibleEvents, isSuperAdmin) {
       <form onsubmit="handlePublishEvent(event)" class="lg:col-span-7 min-w-0 w-full kuri-surface border rounded-2xl p-4 sm:p-6 space-y-5">
         <div class="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 pb-3.5">
           <div class="flex items-center gap-2">
-            <i data-lucide="plus-circle" class="w-4 h-4 text-[#D20000]"></i>
-            <h2 class="text-sm font-extrabold uppercase tracking-wider kuri-text-primary">Create &amp; Publish Event</h2>
+            <i data-lucide="${editingEvent ? 'pencil' : 'plus-circle'}" class="w-4 h-4 text-[#D20000]"></i>
+            <h2 class="text-sm font-extrabold uppercase tracking-wider kuri-text-primary">${editingEvent ? 'Edit Event' : 'Create &amp; Publish Event'}</h2>
           </div>
-          <span class="text-[10px] font-mono text-zinc-500">Live</span>
+          <span class="text-[10px] font-mono text-zinc-500">${editingEvent ? 'Editing' : 'Live'}</span>
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           <div class="sm:col-span-2">
             <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Event Title</label>
-            <input id="evTitle" type="text" required placeholder="e.g. Cloud &amp; AI Builders Workshop" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none" />
+            <input id="evTitle" type="text" required value="${escapeHtml(editingEvent?.title || '')}" placeholder="e.g. Cloud &amp; AI Builders Workshop" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none" />
           </div>
 
           <div>
             <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Category</label>
             <select id="evCategory" aria-label="Category" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none">
-              <option value="Workshop">Workshop</option>
-              <option value="Hackathon / Run">Hackathon / Run</option>
-              <option value="Creative Lab">Creative Lab</option>
+              <option value="Workshop" ${editingEvent?.category === 'Workshop' ? 'selected' : ''}>Workshop</option>
+              <option value="Hackathon / Run" ${editingEvent?.category === 'Hackathon / Run' ? 'selected' : ''}>Hackathon / Run</option>
+              <option value="Creative Lab" ${editingEvent?.category === 'Creative Lab' ? 'selected' : ''}>Creative Lab</option>
             </select>
           </div>
 
           <div>
             <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Event Type</label>
             <select id="evType" aria-label="Event Type" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none">
-              <option value="event">Workshop / Individual Event</option>
-              <option value="run">Hackathon / Run (Squads)</option>
+              <option value="event" ${!editingEvent || editingEvent.type !== 'run' ? 'selected' : ''}>Workshop / Individual Event</option>
+              <option value="run" ${editingEvent?.type === 'run' ? 'selected' : ''}>Hackathon / Run (Squads)</option>
             </select>
           </div>
 
           <div>
             <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Date &amp; Time</label>
-            <input id="evDateTime" type="datetime-local" required class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs font-mono outline-none" />
+            <input id="evDateTime" type="datetime-local" required value="${escapeHtml(formatDateTimeLocal(editingEvent?.dateISO))}" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs font-mono outline-none" />
           </div>
 
           <div>
             <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Max Capacity</label>
-            <input id="evCapacity" type="number" min="1" value="150" required class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs font-mono outline-none" />
+            <input id="evCapacity" type="number" min="1" value="${escapeHtml(editingEvent?.capacity ?? 150)}" required class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs font-mono outline-none" />
           </div>
 
           <div>
             <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Venue</label>
-            <input id="evVenue" type="text" required placeholder="e.g. Main Auditorium, Addis Ababa" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none" />
+            <input id="evVenue" type="text" required value="${escapeHtml(editingEvent?.venue || '')}" placeholder="e.g. Main Auditorium, Addis Ababa" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none" />
           </div>
 
           <div>
             <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">City</label>
-            <input id="evCity" type="text" required placeholder="e.g. Addis Ababa" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none" />
+            <input id="evCity" type="text" required value="${escapeHtml(editingEvent?.city || '')}" placeholder="e.g. Addis Ababa" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none" />
           </div>
 
           <div>
             <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Perks / Prize Pool</label>
-            <input id="evPerks" type="text" required placeholder="e.g. Cloud Credits + Certificates" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none" />
+            <input id="evPerks" type="text" required value="${escapeHtml(editingEvent?.prizeOrPerk || '')}" placeholder="e.g. Cloud Credits + Certificates" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none" />
           </div>
 
           <div>
             <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Approval Mode</label>
             <select id="evApprovalMode" aria-label="Approval Mode" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none">
-              <option value="auto">Auto-Confirm Pass</option>
-              <option value="manual">Manual Organizer Review</option>
+              <option value="auto" ${!editingEvent || editingEvent.approvalMode !== 'manual' ? 'selected' : ''}>Auto-Confirm Pass</option>
+              <option value="manual" ${editingEvent?.approvalMode === 'manual' ? 'selected' : ''}>Manual Organizer Review</option>
             </select>
           </div>
 
           <div class="sm:col-span-2">
             <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Overview</label>
-            <textarea id="evOverview" rows="3" required placeholder="Describe the session, agenda, and who should apply..." class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none resize-none"></textarea>
+            <textarea id="evOverview" rows="3" required placeholder="Describe the session, agenda, and who should apply..." class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none resize-none">${escapeHtml(editingEvent?.overview || '')}</textarea>
+          </div>
+
+          <div class="sm:col-span-2 space-y-2">
+            <label for="evPoster" class="block text-[11px] font-semibold kuri-text-secondary">Event Poster <span class="font-normal">(optional)</span></label>
+            <input id="evPoster" type="file" accept="image/jpeg,image/png,image/webp" onchange="handleEventPosterSelection(event)" class="w-full kuri-input border focus:border-[#D20000] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D20000]/30 rounded-xl px-3 py-2.5 text-base sm:text-xs file:mr-3 file:rounded-lg file:border-0 file:bg-[#D20000]/10 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-[#D20000]" />
+            <p class="text-[10px] kuri-text-secondary">JPG, PNG, or WebP. Maximum 5 MB. Choosing a new poster replaces the current one.</p>
+            <div id="eventPosterPreview" class="kuri-card border rounded-xl p-2.5 flex items-center gap-3 ${posterPreviewUrl ? '' : 'hidden'}">
+              <img id="evPosterPreview" src="${escapeHtml(posterPreviewUrl)}" alt="Event poster preview" class="w-20 h-20 rounded-lg object-cover border border-zinc-200 dark:border-zinc-800" />
+              <span id="eventPosterFileName" class="text-xs kuri-text-secondary break-all">${adminState.eventPosterFile ? escapeHtml(adminState.eventPosterFile.name) : editingEvent?.posterUrl ? 'Current event poster' : ''}</span>
+            </div>
           </div>
         </div>
 
@@ -1638,7 +1674,7 @@ function renderAdminEventsTab(visibleEvents, isSuperAdmin) {
               (c) => `
               <label class="flex items-center justify-between gap-3 kuri-surface border rounded-xl px-3 py-2.5 min-h-[44px] cursor-pointer">
                 <div class="flex items-center gap-2.5 min-w-0">
-                  <input type="checkbox" name="presetCommunity" value="${escapeHtml(c.id)}" ${c.defaultChecked ? 'checked' : ''} class="accent-[#D20000] w-4 h-4 rounded shrink-0" />
+                  <input type="checkbox" name="presetCommunity" value="${escapeHtml(c.id)}" ${editingEvent ? (selectedPresetCommunityIds.has(c.id) ? 'checked' : '') : (c.defaultChecked ? 'checked' : '')} class="accent-[#D20000] w-4 h-4 rounded shrink-0" />
                   <div class="min-w-0">
                     <div class="text-xs font-semibold kuri-text-primary truncate">${escapeHtml(c.handle)}</div>
                     <div class="text-[10px] font-mono text-zinc-500 truncate">${escapeHtml(c.url)}</div>
@@ -1698,10 +1734,13 @@ function renderAdminEventsTab(visibleEvents, isSuperAdmin) {
           </div>
         </div>
 
-        <button type="submit" class="w-full py-3.5 min-h-[48px] rounded-xl bg-[#D20000] hover:bg-[#B91C1C] dark:hover:bg-[#E10600] text-white text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-2 transition active:scale-[0.98] shadow-lg shadow-red-950/30">
-          <i data-lucide="send" class="w-4 h-4"></i>
-          <span>Publish Event</span>
-        </button>
+        <div class="flex flex-col sm:flex-row gap-2">
+          ${editingEvent ? `<button type="button" onclick="cancelEventEdit()" class="w-full sm:w-auto px-5 py-3.5 min-h-[48px] rounded-xl kuri-surface border text-xs font-bold kuri-text-secondary hover:opacity-85">Cancel</button>` : ''}
+          <button type="submit" class="w-full flex-1 py-3.5 min-h-[48px] rounded-xl bg-[#D20000] hover:bg-[#B91C1C] dark:hover:bg-[#E10600] disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-2 transition active:scale-[0.98] shadow-lg shadow-red-950/30">
+            <i data-lucide="${editingEvent ? 'save' : 'send'}" class="w-4 h-4"></i>
+            <span>${editingEvent ? 'Save Changes' : 'Publish Event'}</span>
+          </button>
+        </div>
       </form>
 
       <div class="lg:col-span-5 min-w-0 w-full space-y-4">
@@ -1745,6 +1784,7 @@ function renderAdminEventsTab(visibleEvents, isSuperAdmin) {
                   const isFeatured = Boolean(ev.featured);
                   return `
                   <div class="kuri-card border rounded-2xl p-4 space-y-3">
+                    ${ev.posterUrl ? `<img src="${escapeHtml(ev.posterUrl)}" alt="${escapeHtml(ev.title)} poster" loading="lazy" class="w-full aspect-[16/9] rounded-xl object-cover border border-zinc-200 dark:border-zinc-800" />` : ''}
                     <div class="flex items-start justify-between gap-2">
                       <div class="min-w-0">
                         <div class="flex flex-wrap items-center gap-1.5 mb-1">
@@ -1767,6 +1807,10 @@ function renderAdminEventsTab(visibleEvents, isSuperAdmin) {
                     </div>
 
                     <div class="flex flex-wrap items-center gap-2 pt-2 border-t border-zinc-200 dark:border-zinc-800">
+                      <button type="button" onclick="editEvent('${escapeHtml(ev.id)}')" class="flex-1 py-2.5 px-3 min-h-[44px] rounded-xl kuri-surface border text-xs font-semibold kuri-text-primary hover:opacity-85 transition">
+                        <i data-lucide="pencil" class="w-3.5 h-3.5 inline-block mr-1"></i>
+                        Edit
+                      </button>
                       <button type="button" onclick="handleToggleEventStatus('${escapeHtml(ev.id)}')" class="flex-1 py-2.5 px-3 min-h-[44px] rounded-xl kuri-surface border text-xs font-semibold kuri-text-primary hover:opacity-85 transition">
                         ${isOpen ? 'Close' : 'Reopen'}
                       </button>
@@ -2433,6 +2477,12 @@ function setAdminAuthMode(mode) {
 
 async function handleOrganizerApply(e) {
   e.preventDefault();
+  const submitButton = e.currentTarget.querySelector('button[type="submit"]');
+  const originalButtonHtml = submitButton?.innerHTML;
+  if (submitButton) {
+    submitButton.disabled = true;
+    submitButton.textContent = 'Submitting...';
+  }
   const name = document.getElementById('applyOrgFullName')?.value;
   const orgName = document.getElementById('applyOrgName')?.value;
   const tgId = document.getElementById('applyOrgTgId')?.value;
@@ -2455,6 +2505,11 @@ async function handleOrganizerApply(e) {
     if (errEl) {
       errEl.textContent = error.message || 'Could not submit the organizer application.';
       errEl.classList.remove('hidden');
+    }
+  } finally {
+    if (submitButton) {
+      submitButton.disabled = false;
+      if (originalButtonHtml !== undefined) submitButton.innerHTML = originalButtonHtml;
     }
   }
 }
@@ -2503,6 +2558,7 @@ async function handleAdminSignOut() {
     showToast(error.message || 'Could not sign out.', 'adminToast', 'adminToastText');
     return;
   }
+  resetEventEditor();
   adminState.auth = { authenticated: false, role: null, id: null, name: null, orgName: null };
   adminState.activeTab = 'events';
   try {
@@ -2554,11 +2610,132 @@ function removeCustomQuestion(idx) {
   renderAdminApp();
 }
 
+function releaseEventPosterPreview() {
+  if (adminState.eventPosterPreviewUrl?.startsWith('blob:')) {
+    URL.revokeObjectURL(adminState.eventPosterPreviewUrl);
+  }
+  adminState.eventPosterPreviewUrl = null;
+  adminState.eventPosterFile = null;
+}
+
+function resetEventEditor() {
+  releaseEventPosterPreview();
+  adminState.editingEventId = null;
+  adminState.customCommunities = [];
+  adminState.customQuestions = [...DEFAULT_CUSTOM_QUESTIONS];
+}
+
+function editEvent(eventId) {
+  const event = getEvents().find((item) => item.id === eventId);
+  if (!event) {
+    showToast('This event could not be found. Refresh the console and try again.', 'adminToast', 'adminToastText');
+    return;
+  }
+  if (adminState.auth.role !== 'SUPER_ADMIN' && event.organizerId !== adminState.auth.id) {
+    showToast('You can only edit events published by your account.', 'adminToast', 'adminToastText');
+    return;
+  }
+
+  releaseEventPosterPreview();
+  adminState.editingEventId = event.id;
+  const eligibility = Array.isArray(event.eligibility) ? event.eligibility : [];
+  const presetIds = new Set(PRESET_COMMUNITIES.map((community) => community.id));
+  adminState.customCommunities = eligibility
+    .filter((rule) => rule.type === 'channel' && !presetIds.has(rule.id))
+    .map((rule) => ({
+      id: rule.id,
+      handle: rule.channelHandle || rule.label || '',
+      url: rule.url || '',
+    }));
+  adminState.customQuestions = eligibility
+    .filter((rule) => rule.type === 'toggle' && rule.label)
+    .map((rule) => rule.label);
+  renderAdminApp();
+  document.getElementById('evTitle')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+function cancelEventEdit() {
+  resetEventEditor();
+  renderAdminApp();
+}
+
+function handleEventPosterSelection(e) {
+  const input = e.currentTarget;
+  const file = input.files?.[0];
+  if (!file) return;
+
+  const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
+  if (!allowedTypes.includes(file.type) || file.size > 5 * 1024 * 1024) {
+    input.value = '';
+    releaseEventPosterPreview();
+    showToast(
+      file.size > 5 * 1024 * 1024
+        ? 'Poster images must be 5 MB or smaller.'
+        : 'Choose a JPG, PNG, or WebP image for the poster.',
+      'adminToast',
+      'adminToastText'
+    );
+    const currentEvent = adminState.editingEventId
+      ? getEvents().find((event) => event.id === adminState.editingEventId)
+      : null;
+    const preview = document.getElementById('eventPosterPreview');
+    const image = document.getElementById('evPosterPreview');
+    const label = document.getElementById('eventPosterFileName');
+    if (currentEvent?.posterUrl && preview && image && label) {
+      image.src = currentEvent.posterUrl;
+      label.textContent = 'Current event poster';
+      preview.classList.remove('hidden');
+    } else {
+      preview?.classList.add('hidden');
+    }
+    return;
+  }
+
+  releaseEventPosterPreview();
+  adminState.eventPosterFile = file;
+  adminState.eventPosterPreviewUrl = URL.createObjectURL(file);
+  const preview = document.getElementById('eventPosterPreview');
+  const image = document.getElementById('evPosterPreview');
+  const label = document.getElementById('eventPosterFileName');
+  if (preview && image && label) {
+    image.src = adminState.eventPosterPreviewUrl;
+    label.textContent = file.name;
+    preview.classList.remove('hidden');
+  }
+}
+
 async function handlePublishEvent(e) {
   e.preventDefault();
   if (!adminState.auth.authenticated || (adminState.auth.role !== 'SUPER_ADMIN' && adminState.auth.status !== 'APPROVED')) {
     hapticNotification('error');
     showToast('Your organizer account is not approved to publish events', 'adminToast', 'adminToastText');
+    return;
+  }
+
+  const submitButton = e.currentTarget.querySelector('button[type="submit"]');
+  const originalButtonHtml = submitButton?.innerHTML;
+  if (submitButton) {
+    submitButton.disabled = true;
+    submitButton.textContent = adminState.editingEventId ? 'Saving changes...' : 'Publishing...';
+  }
+
+  const editingEvent = adminState.editingEventId
+    ? getEvents().find((event) => event.id === adminState.editingEventId)
+    : null;
+  if (adminState.editingEventId && !editingEvent) {
+    if (submitButton) {
+      submitButton.disabled = false;
+      if (originalButtonHtml !== undefined) submitButton.innerHTML = originalButtonHtml;
+    }
+    showToast('This event could not be found. Refresh the console and try again.', 'adminToast', 'adminToastText');
+    return;
+  }
+  if (editingEvent && adminState.auth.role !== 'SUPER_ADMIN' && editingEvent.organizerId !== adminState.auth.id) {
+    if (submitButton) {
+      submitButton.disabled = false;
+      if (originalButtonHtml !== undefined) submitButton.innerHTML = originalButtonHtml;
+    }
+    showToast('You can only edit events published by your account.', 'adminToast', 'adminToastText');
     return;
   }
 
@@ -2602,9 +2779,13 @@ async function handlePublishEvent(e) {
     })),
   ];
 
+  let uploadedPoster = null;
   try {
+    if (adminState.eventPosterFile) {
+      uploadedPoster = await uploadEventPoster(adminState.eventPosterFile, adminState.auth.id);
+    }
     await saveEvent({
-      id: slugifyId(title),
+      id: editingEvent?.id || slugifyId(title),
       title,
       category,
       type,
@@ -2612,25 +2793,53 @@ async function handlePublishEvent(e) {
       dateDisplay: formatDateDisplay(dateISO),
       venue,
       city,
-      organizer: adminState.auth.orgName || adminState.auth.name || 'Kuri Creatives & Events',
-      organizerId: adminState.auth.id,
-      organizerName: adminState.auth.orgName || adminState.auth.name || 'Kuri Platform HQ',
-      featured: false,
+      organizer: editingEvent?.organizer || adminState.auth.orgName || adminState.auth.name || 'Kuri Creatives & Events',
+      organizerId: editingEvent?.organizerId || adminState.auth.id,
+      organizerName: editingEvent?.organizerName || adminState.auth.orgName || adminState.auth.name || 'Kuri Platform HQ',
+      featured: Boolean(editingEvent?.featured),
       capacity,
+      applicantCount: editingEvent?.applicantCount ?? (editingEvent ? getEventApplicantCount(editingEvent.id) : 0),
       prizeOrPerk,
       approvalMode,
       overview,
       eligibility,
-      status: 'OPEN',
+      posterUrl: uploadedPoster?.url || editingEvent?.posterUrl || null,
+      posterPath: uploadedPoster?.path || editingEvent?.posterPath || null,
+      status: editingEvent?.status || 'OPEN',
     });
   } catch (error) {
     hapticNotification('error');
-    showToast(error.message || 'Could not publish the event.', 'adminToast', 'adminToastText');
+    let message = error.message || (editingEvent ? 'Could not update the event.' : 'Could not publish the event.');
+    if (uploadedPoster?.path) {
+      try {
+        await deleteEventPoster(uploadedPoster.path);
+      } catch (cleanupError) {
+        console.error('[Kuri] Could not clean up an unused event poster:', cleanupError);
+        message += ` Poster cleanup also failed: ${cleanupError.message || 'unknown error'}.`;
+      }
+    }
+    showToast(message, 'adminToast', 'adminToastText');
+    if (submitButton) {
+      submitButton.disabled = false;
+      if (originalButtonHtml !== undefined) submitButton.innerHTML = originalButtonHtml;
+    }
     return;
   }
 
+  let cleanupWarning = '';
+  if (uploadedPoster?.path && editingEvent?.posterPath) {
+    try {
+      await deleteEventPoster(editingEvent.posterPath);
+    } catch (error) {
+      console.error('[Kuri] Event was saved, but the previous poster could not be removed:', error);
+      cleanupWarning = ' Event saved, but the previous poster could not be removed.';
+    }
+  }
+
+  const action = editingEvent ? 'Updated' : 'Published';
+  resetEventEditor();
   hapticNotification('success');
-  showToast(`Published "${title}"`, 'adminToast', 'adminToastText');
+  showToast(`${action} "${title}".${cleanupWarning}`, 'adminToast', 'adminToastText');
   renderAdminApp();
 }
 
@@ -2658,9 +2867,20 @@ async function handleToggleEventFeatured(eventId) {
 }
 
 async function handleDeleteEvent(eventId) {
+  const event = getEvents().find((item) => item.id === eventId);
   try {
     await deleteEvent(eventId);
-    showToast('Event deleted', 'adminToast', 'adminToastText');
+    let message = 'Event deleted';
+    if (event?.posterPath) {
+      try {
+        await deleteEventPoster(event.posterPath);
+      } catch (error) {
+        console.error('[Kuri] Event was deleted, but its poster could not be removed:', error);
+        message = `Event deleted, but the poster could not be removed: ${error.message || 'unknown error'}`;
+      }
+    }
+    if (adminState.editingEventId === eventId) resetEventEditor();
+    showToast(message, 'adminToast', 'adminToastText');
     renderAdminApp();
   } catch (error) {
     showToast(error.message || 'Could not delete the event.', 'adminToast', 'adminToastText');
@@ -2941,6 +3161,9 @@ Object.assign(window, {
   handleOrganizerApply,
   handleAdminLogin,
   handleAdminSignOut,
+  editEvent,
+  cancelEventEdit,
+  handleEventPosterSelection,
   switchAdminTab,
   addCustomCommunity,
   removeCustomCommunity,

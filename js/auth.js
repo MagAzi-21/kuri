@@ -99,7 +99,19 @@
         },
       },
     });
-    if (error) return { ok: false, error: error.message };
+    if (error) {
+      const errorMessage = String(error.message || '');
+      if (
+        error.code === 'over_email_send_rate_limit' ||
+        /email rate limit exceeded/i.test(errorMessage)
+      ) {
+        return {
+          ok: false,
+          error: 'Too many confirmation emails were requested recently. Check your inbox for the latest email. If you already applied, switch to Sign In; otherwise wait before trying again.',
+        };
+      }
+      return { ok: false, error: errorMessage || 'Could not submit the organizer application.' };
+    }
     if (!data.user) return { ok: false, error: 'Supabase did not create an account.' };
 
     if (data.session) {

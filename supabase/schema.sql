@@ -381,6 +381,45 @@ create policy applications_update_staff_scope
     and (public.is_super_admin() or organizer_id = auth.uid()::text)
   );
 
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'event-posters',
+  'event-posters',
+  true,
+  5242880,
+  array['image/jpeg', 'image/png', 'image/webp']
+)
+on conflict (id) do update
+set public = excluded.public,
+    file_size_limit = excluded.file_size_limit,
+    allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists event_posters_public_read on storage.objects;
+create policy event_posters_public_read
+  on storage.objects for select to anon, authenticated
+  using (bucket_id = 'event-posters');
+
+drop policy if exists event_posters_staff_insert on storage.objects;
+create policy event_posters_staff_insert
+  on storage.objects for insert to authenticated
+  with check (
+    bucket_id = 'event-posters'
+    and public.is_approved_staff()
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+drop policy if exists event_posters_staff_delete on storage.objects;
+create policy event_posters_staff_delete
+  on storage.objects for delete to authenticated
+  using (
+    bucket_id = 'event-posters'
+    and public.is_approved_staff()
+    and (
+      public.is_super_admin()
+      or (storage.foldername(name))[1] = auth.uid()::text
+    )
+  );
+
 -- After the first organizer registers and confirms their email, promote that account:
 -- update public.profiles
 -- set role = 'SUPER_ADMIN', status = 'APPROVED'

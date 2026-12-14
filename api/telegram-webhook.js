@@ -31,8 +31,11 @@ async function sendTelegramMessage(botToken, chatId, text, replyMarkup) {
 }
 
 async function supabaseRows(table, select, filters) {
-  const projectUrl = (process.env.SUPABASE_URL || "").replace(/\/+$/, "");
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const projectUrl = (
+    process.env.SUPABASE_URL || "https://dkoyjkxjpblburnjjopz.supabase.co"
+  ).replace(/\/+$/, "");
+  const serviceKey = process.env.SUPABASE_SECRET_KEY
+    || process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!projectUrl || !serviceKey) {
     throw new Error("Supabase integration is not configured.");
   }

@@ -45,6 +45,7 @@ function mapApplicationRow(row) {
   return {
     ...payload,
     passId: row.pass_id,
+    passCode: row.pass_code,
     tgId: row.tg_id,
     eventId: row.event_id,
     organizerId: row.organizer_id,
@@ -63,6 +64,15 @@ function cacheEvents(events) {
 function cacheApplications(applications) {
   writeJson(STORAGE_KEYS.APPLICATIONS, applications);
   APPLICATIONS_DATA = applications;
+}
+
+function generateApplicationRecordId() {
+  if (!window.crypto?.getRandomValues) {
+    throw new Error('Secure application IDs are unavailable in this browser.');
+  }
+  const bytes = new Uint8Array(16);
+  window.crypto.getRandomValues(bytes);
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
 function mergeApplicationsForTelegramUser(tgId, remoteApplications) {
@@ -320,13 +330,16 @@ async function saveApplication(appObj) {
   }
 
   const apps = getApplications();
-  const idx = apps.findIndex((a) => a.passId === appObj.passId);
   const record = {
+    ...appObj,
+    passId: appObj.passId || generateApplicationRecordId(),
+    passCode: null,
+    status: 'PENDING',
     checkedIn: false,
     checkedInAt: null,
-    createdAt: new Date().toISOString(),
-    ...appObj,
+    createdAt: appObj.createdAt || new Date().toISOString(),
   };
+  const idx = apps.findIndex((a) => a.passId === record.passId);
   if (idx >= 0) {
     apps[idx] = { ...apps[idx], ...record };
   } else {
@@ -348,40 +361,112 @@ async function saveApplication(appObj) {
   return record;
 }
 
-async function updateApplicationStatus(passId, status) {
-  const { data, error } = await requireSupabase()
-    .from('applications')
-    .update({ status })
-    .eq('pass_id', passId)
-    .select('pass_id')
-    .single();
-  throwOnSupabaseError(error);
-  if (!data) throw new Error('The application status was not updated.');
-  const apps = getApplications();
-  const target = apps.find((a) => a.passId === passId);
-  if (!target) return null;
-  target.status = status;
-  cacheApplications(apps);
-  return target;
+function generateApplicationPassCode() {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const randomBytes = new Uint8Array(8);
+  if (!window.crypto?.getRandomValues) {
+    throw new Error('Secure pass-code generation is unavailable in this browser.');
+  }
+  window.crypto.getRandomValues(randomBytes);
+  const code = Array.from(randomBytes, (value) => alphabet[value % alphabet.length]).join('');
+  return `KURI-${code.slice(0, 4)}-${code.slice(4)}`;
 }
 
-async function markApplicationCheckedIn(passId) {
+async function notifyApprovedApplicant(passId) {
+  const client = requireSupabase();
+  const { data, error } = await client.auth.getSession();
+  throwOnSupabaseError(error);
+  const accessToken = data.session?.access_token;
+  if (!accessToken) throw new Error('Sign in again before sending the pass notification.');
+
+  const response = await fetch('/api/notify', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ passId }),
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    throw new Error(result.error || 'The pass was approved, but its Telegram notification could not be sent.');
+  }
+}
+
+async function updateApplicationStatus(passId, status) {
+  if (!['APPROVED', 'REJECTED'].includes(status)) {
+    throw new Error('Applications can only be approved or rejected from the pending state.');
+  }
+
+  const client = requireSupabase();
+  let data;
+  if (status === 'APPROVED') {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const passCode = generateApplicationPassCode();
+      const result = await client
+        .from('applications')
+        .update({ status: 'APPROVED', pass_code: passCode })
+        .eq('pass_id', passId)
+        .eq('status', 'PENDING')
+        .is('pass_code', null)
+        .select('*')
+        .maybeSingle();
+      if (result.error?.code === '23505' && attempt < 4) continue;
+      throwOnSupabaseError(result.error);
+      data = result.data;
+      break;
+    }
+  } else {
+    const result = await client
+      .from('applications')
+      .update({ status: 'REJECTED', pass_code: null })
+      .eq('pass_id', passId)
+      .eq('status', 'PENDING')
+      .is('pass_code', null)
+      .select('*')
+      .maybeSingle();
+    throwOnSupabaseError(result.error);
+    data = result.data;
+  }
+  if (!data) throw new Error('This application is no longer pending or has already been reviewed.');
+
+  const updated = mapApplicationRow(data);
+  const apps = getApplications();
+  const target = apps.find((a) => a.passId === passId);
+  if (target) Object.assign(target, updated);
+  else apps.unshift(updated);
+  cacheApplications(apps);
+  if (status === 'APPROVED') {
+    try {
+      await notifyApprovedApplicant(passId);
+    } catch (error) {
+      throw new Error(`Application approved and pass generated, but Telegram notification failed: ${error.message}`);
+    }
+  }
+  return updated;
+}
+
+async function markApplicationCheckedIn(passCode) {
+  if (typeof passCode !== 'string' || !passCode) {
+    throw new Error('A valid approved pass code is required.');
+  }
   const checkedInAt = new Date().toISOString();
   const { data, error } = await requireSupabase()
     .from('applications')
-    .update({ checked_in: true, checked_in_at: checkedInAt })
-    .eq('pass_id', passId)
-    .select('pass_id')
-    .single();
+    .update({ status: 'CHECKED_IN', checked_in: true, checked_in_at: checkedInAt })
+    .eq('pass_code', passCode)
+    .eq('status', 'APPROVED')
+    .select('*')
+    .maybeSingle();
   throwOnSupabaseError(error);
-  if (!data) throw new Error('The pass was not checked in.');
+  if (!data) throw new Error('This pass is not approved or has already been checked in.');
+  const updated = mapApplicationRow(data);
   const apps = getApplications();
-  const target = apps.find((a) => a.passId === passId);
-  if (!target) return null;
-  target.checkedIn = true;
-  target.checkedInAt = checkedInAt;
+  const target = apps.find((a) => a.passCode === passCode);
+  if (target) Object.assign(target, updated);
+  else apps.unshift(updated);
   cacheApplications(apps);
-  return target;
+  return updated;
 }
 
 function getEventApplicantCount(eventId) {
@@ -574,20 +659,18 @@ async function migrateLegacyLocalData(client, auth) {
     if (!Number.isSafeInteger(tgId) || tgId <= 0) {
       throw new Error(`Legacy pass ${application.passId} has an invalid Telegram ID.`);
     }
-    if (!['UNDER REVIEW', 'CONFIRMED', 'REJECTED'].includes(application.status)) {
-      throw new Error(`Legacy pass ${application.passId} has an unsupported status.`);
-    }
     const event = eventById.get(application.eventId);
     const organizerId = application.organizerId || event?.organizerId || auth.id;
     applicationRows.push({
         pass_id: application.passId,
+        pass_code: null,
         tg_id: tgId,
         event_id: application.eventId,
         organizer_id: organizerId,
-        status: application.status,
-        checked_in: Boolean(application.checkedIn),
-        checked_in_at: application.checkedInAt || null,
-        payload: { ...application, tgId, organizerId },
+        status: application.status === 'REJECTED' ? 'REJECTED' : 'PENDING',
+        checked_in: false,
+        checked_in_at: null,
+        payload: { ...application, passCode: null, tgId, organizerId },
     });
   }
 
@@ -617,7 +700,7 @@ async function initializeAdminData(auth) {
     .order('created_at', { ascending: false });
   let applicationQuery = client
     .from('applications')
-    .select('pass_id,tg_id,event_id,organizer_id,status,checked_in,checked_in_at,created_at,payload')
+    .select('pass_id,pass_code,tg_id,event_id,organizer_id,status,checked_in,checked_in_at,created_at,payload')
     .order('created_at', { ascending: false });
 
   if (auth.role !== 'SUPER_ADMIN') {

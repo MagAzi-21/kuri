@@ -89,7 +89,7 @@
     </main>
 
     <!-- Toast Notification Banner -->
-    <div id="toastBanner" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 transition-all duration-200 max-w-[380px] w-[90%]">
+    <div id="toastBanner" role="status" aria-live="polite" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 transition-all duration-200 max-w-[380px] w-[90%]">
       <div class="kuri-card border kuri-text-primary px-4 py-3 rounded-xl shadow-2xl flex items-center gap-2.5 text-xs font-medium">
         <span class="w-2 h-2 rounded-full bg-[#D20000] shrink-0"></span>
         <span id="toastText">Notification</span>
@@ -108,7 +108,7 @@
         <span class="text-[10px] font-semibold tracking-wide">Runs</span>
       </button>
 
-      <button onclick="switchTab('passes')" data-tab="passes" class="nav-btn relative flex flex-col items-center justify-center py-1.5 rounded-xl transition active:scale-95 text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-300">
+      <button onclick="switchTab('passes')" data-tab="passes" aria-label="View my applications and entry passes" class="nav-btn relative flex flex-col items-center justify-center py-1.5 rounded-xl transition active:scale-95 text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-300">
         <div class="relative">
           <i data-lucide="qr-code" class="w-5 h-5 mb-1"></i>
           <span id="passBadgeCount" class="hidden absolute -top-1 -right-2 bg-[#D20000] text-white font-mono text-[9px] font-bold px-1.5 rounded-full leading-4">0</span>

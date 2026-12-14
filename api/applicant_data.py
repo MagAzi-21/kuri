@@ -45,6 +45,7 @@ def _application_from_row(row):
     return {
         **payload,
         "passId": row.get("pass_id"),
+        "passCode": row.get("pass_code"),
         "tgId": row.get("tg_id"),
         "eventId": row.get("event_id"),
         "organizerId": row.get("organizer_id"),
@@ -117,7 +118,7 @@ def _handle_action(action, body, telegram_user, project_url, api_key, bot_token)
             api_key,
             project_url,
             params={
-                "select": "pass_id,tg_id,event_id,organizer_id,status,checked_in,checked_in_at,created_at,payload",
+                "select": "pass_id,pass_code,tg_id,event_id,organizer_id,status,checked_in,checked_in_at,created_at,payload",
                 "tg_id": f"eq.{telegram_id}",
                 "order": "created_at.desc",
             },
@@ -192,9 +193,9 @@ def _handle_action(action, body, telegram_user, project_url, api_key, bot_token)
                 raise ValueError("Full name is required.")
             cleaned_applicant[field] = value[:max_length]
 
-        pass_id = f"KCE-2026-{secrets.token_hex(4).upper()}"
+        pass_id = secrets.token_hex(16)
         created_at = datetime.now(timezone.utc).isoformat()
-        status = "UNDER REVIEW" if event_payload.get("approvalMode") == "manual" else "CONFIRMED"
+        status = "PENDING"
         organizer_id = event.get("organizer_id") or ""
         organizer_name = (
             event_payload.get("organizerName")
@@ -203,6 +204,7 @@ def _handle_action(action, body, telegram_user, project_url, api_key, bot_token)
         )
         record = {
             "passId": pass_id,
+            "passCode": None,
             "tgId": telegram_id,
             "organizerId": organizer_id,
             "organizerName": organizer_name,
@@ -223,6 +225,7 @@ def _handle_action(action, body, telegram_user, project_url, api_key, bot_token)
             project_url,
             payload={
                 "pass_id": pass_id,
+                "pass_code": None,
                 "tg_id": telegram_id,
                 "event_id": event["id"],
                 "organizer_id": organizer_id,

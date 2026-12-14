@@ -27,17 +27,59 @@ create table if not exists public.events (
 
 create table if not exists public.applications (
   pass_id text primary key,
+  pass_code text,
   tg_id bigint not null,
   event_id text not null,
   organizer_id text not null,
   status text not null
-    check (status in ('UNDER REVIEW', 'CONFIRMED', 'REJECTED')),
+    check (status in ('PENDING', 'APPROVED', 'REJECTED', 'CHECKED_IN')),
   checked_in boolean not null default false,
   checked_in_at timestamptz,
   payload jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+alter table public.applications
+  add column if not exists pass_code text;
+
+alter table public.applications
+  drop constraint if exists applications_status_check,
+  drop constraint if exists applications_pass_state_check,
+  drop constraint if exists applications_pass_code_format_check;
+
+update public.applications
+set status = case
+      when status = 'REJECTED' then 'REJECTED'
+      else 'PENDING'
+    end,
+    pass_code = null,
+    checked_in = false,
+    checked_in_at = null
+where status not in ('PENDING', 'APPROVED', 'REJECTED', 'CHECKED_IN')
+   or (status in ('PENDING', 'REJECTED') and pass_code is not null)
+   or (status in ('PENDING', 'REJECTED') and checked_in)
+   or (status in ('APPROVED', 'CHECKED_IN') and (
+     pass_code is null or pass_code !~ '^KURI-[A-Z0-9]{4}-[A-Z0-9]{4}$'
+   ))
+   or (status = 'APPROVED' and checked_in)
+   or (status = 'CHECKED_IN' and not checked_in);
+
+alter table public.applications
+  add constraint applications_status_check
+    check (status in ('PENDING', 'APPROVED', 'REJECTED', 'CHECKED_IN')),
+  add constraint applications_pass_state_check
+    check (
+      (status in ('PENDING', 'REJECTED') and pass_code is null and not checked_in)
+      or (status = 'APPROVED' and pass_code is not null and not checked_in)
+      or (status = 'CHECKED_IN' and pass_code is not null and checked_in)
+    ),
+  add constraint applications_pass_code_format_check
+    check (pass_code is null or pass_code ~ '^KURI-[A-Z0-9]{4}-[A-Z0-9]{4}$');
+
+create unique index if not exists applications_pass_code_unique_idx
+  on public.applications (pass_code)
+  where pass_code is not null;
 
 create table if not exists public.applicant_profiles (
   tg_id bigint primary key,
@@ -226,6 +268,51 @@ begin
 end;
 $$;
 
+create or replace function public.enforce_application_pass_approval()
+returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $$
+begin
+  if tg_op = 'INSERT' then
+    if new.status <> 'PENDING' or new.pass_code is not null then
+      raise exception 'New applications must be pending and have no pass code'
+        using errcode = '23514';
+    end if;
+    return new;
+  end if;
+
+  if old.status = 'PENDING' then
+    if new.status = 'APPROVED' then
+      if new.pass_code is null or new.pass_code !~ '^KURI-[A-Z0-9]{4}-[A-Z0-9]{4}$' then
+        raise exception 'Approving an application requires a valid pass code'
+          using errcode = '23514';
+      end if;
+    elsif new.status = 'REJECTED' then
+      if new.pass_code is not null then
+        raise exception 'Rejected applications cannot have a pass code'
+          using errcode = '23514';
+      end if;
+    elsif new.status <> 'PENDING' or new.pass_code is distinct from old.pass_code then
+      raise exception 'Pending applications must be explicitly approved or rejected'
+        using errcode = '23514';
+    end if;
+  elsif old.status = 'APPROVED' then
+    if new.status not in ('APPROVED', 'CHECKED_IN')
+       or new.pass_code is distinct from old.pass_code then
+      raise exception 'Approved pass codes cannot be changed or revoked'
+        using errcode = '23514';
+    end if;
+  elsif new.status is distinct from old.status
+     or new.pass_code is distinct from old.pass_code then
+    raise exception 'Rejected and checked-in applications cannot be changed'
+      using errcode = '23514';
+  end if;
+
+  return new;
+end;
+$$;
+
 create or replace function public.guard_event_featured()
 returns trigger
 language plpgsql
@@ -264,6 +351,11 @@ create trigger applications_set_updated_at
   before update on public.applications
   for each row execute procedure public.set_updated_at();
 
+drop trigger if exists applications_enforce_pass_approval on public.applications;
+create trigger applications_enforce_pass_approval
+  before insert or update on public.applications
+  for each row execute procedure public.enforce_application_pass_approval();
+
 drop trigger if exists applicant_profiles_set_updated_at on public.applicant_profiles;
 create trigger applicant_profiles_set_updated_at
   before update on public.applicant_profiles
@@ -290,7 +382,7 @@ revoke all on public.profiles, public.events, public.applications, public.applic
 grant select on public.profiles to authenticated;
 grant update (full_name, org_name, telegram_id) on public.profiles to authenticated;
 grant select, insert, update, delete on public.events to authenticated;
-grant select, insert, update (status, checked_in, checked_in_at) on public.applications to authenticated;
+grant select, insert, update (status, pass_code, checked_in, checked_in_at) on public.applications to authenticated;
 grant select on public.events to anon;
 grant all on public.profiles, public.events, public.applications, public.applicant_profiles
   to service_role;

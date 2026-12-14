@@ -681,6 +681,10 @@ function renderMiniAppEventDetailView(eventId) {
   }
 
   const existingPass = appState.passes.find((p) => p.eventId === eventId);
+  const existingPassUnlocked = existingPass
+    && ['APPROVED', 'CHECKED_IN'].includes(existingPass.status)
+    && typeof existingPass.passCode === 'string'
+    && existingPass.passCode.trim().length > 0;
   const eligibilityList = Array.isArray(ev.eligibility) ? ev.eligibility : [];
   const allPassed = eligibilityList.every((rule) => {
     if (rule.type === 'channel') return Boolean(appState.verifiedChannels[rule.id]);
@@ -716,15 +720,15 @@ function renderMiniAppEventDetailView(eventId) {
       ${
         existingPass
           ? `
-        <div class="bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 rounded-2xl p-4 space-y-3">
+        <div class="kuri-surface border rounded-2xl p-4 space-y-3">
           <div class="flex items-center gap-2.5">
-            <i data-lucide="badge-check" class="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0"></i>
+            <i data-lucide="${existingPass.status === 'REJECTED' ? 'circle-x' : 'clock-3'}" class="w-5 h-5 ${existingPass.status === 'REJECTED' ? 'text-red-600 dark:text-red-400' : 'text-amber-600 dark:text-amber-400'} shrink-0"></i>
             <div>
-              <div class="text-sm font-bold kuri-text-primary">You are already registered</div>
-              <div class="text-xs text-emerald-700 dark:text-emerald-300/80 font-mono">Pass ID: ${escapeHtml(existingPass.passId)}</div>
+              <div class="text-sm font-bold kuri-text-primary">${existingPass.status === 'REJECTED' ? 'Application Not Approved' : existingPassUnlocked ? 'Application Approved' : 'Application Under Review'}</div>
+              <div class="text-xs kuri-text-secondary">${existingPass.status === 'REJECTED' ? 'This application was not approved by the organizer.' : existingPassUnlocked ? 'Your entry pass is available in My Pass.' : 'Your QR entry pass will unlock once the organizer approves your application.'}</div>
             </div>
           </div>
-          <button onclick="switchTab('passes')" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-black font-bold text-xs transition">View QR Pass in My Pass</button>
+          <button onclick="switchTab('passes')" class="w-full py-2.5 rounded-xl kuri-card border kuri-text-primary font-bold text-xs transition hover:opacity-85">View Application in My Pass</button>
         </div>
       `
           : `
@@ -901,7 +905,7 @@ function renderMiniAppEventDetailView(eventId) {
 
             <button type="submit" class="w-full py-3.5 rounded-xl bg-[#D20000] hover:bg-[#B91C1C] dark:hover:bg-[#E10600] text-white font-extrabold text-xs tracking-wider uppercase flex items-center justify-center gap-2 transition active:scale-[0.98] shadow-lg shadow-red-950/30">
               <i data-lucide="check-circle" class="w-4 h-4"></i>
-              <span>Submit Application &amp; Generate Pass</span>
+              <span>Submit Application</span>
             </button>
           </form>
         `
@@ -921,8 +925,8 @@ function renderMiniAppPassesView() {
           <i data-lucide="ticket" class="w-6 h-6"></i>
         </div>
         <div>
-          <h2 class="text-base font-bold kuri-text-primary mb-1">No Active Event Passes</h2>
-          <p class="text-xs kuri-text-secondary">Apply to an open Kuri Creatives event or hackathon to generate your check-in QR badge.</p>
+          <h2 class="text-base font-bold kuri-text-primary mb-1">No Applications Yet</h2>
+          <p class="text-xs kuri-text-secondary">Your applications and approved entry passes will appear here.</p>
         </div>
         <button onclick="switchTab('events')" class="px-5 py-2.5 rounded-xl bg-[#D20000] text-white text-xs font-bold">Browse Events</button>
       </div>
@@ -933,15 +937,66 @@ function renderMiniAppPassesView() {
     <div class="space-y-5 fade-in">
       <div class="flex items-center justify-between">
         <div>
-          <h1 class="text-base font-extrabold kuri-text-primary">Digital Builder Passes</h1>
-          <p class="text-xs kuri-text-secondary">Present QR code at venue check-in</p>
+          <h1 class="text-base font-extrabold kuri-text-primary">My Applications &amp; Passes</h1>
+          <p class="text-xs kuri-text-secondary">Entry QR passes unlock after organizer approval.</p>
         </div>
         <span class="px-2.5 py-1 rounded-full kuri-surface border font-mono text-[11px] kuri-text-primary">${appState.passes.length} Total</span>
       </div>
 
       ${appState.passes
-        .map(
-          (pass, idx) => `
+        .map((pass, idx) => {
+          const passUnlocked =
+            ['APPROVED', 'CHECKED_IN'].includes(pass.status)
+            && typeof pass.passCode === 'string'
+            && pass.passCode.trim().length > 0;
+          if (pass.status === 'REJECTED') {
+            return `
+        <section class="kuri-card border border-red-200 dark:border-red-900/70 rounded-2xl p-5 space-y-3" aria-label="Application not approved">
+          <div class="flex items-start gap-3">
+            <i data-lucide="circle-x" class="w-5 h-5 text-red-600 dark:text-red-400 shrink-0 mt-0.5"></i>
+            <div class="min-w-0">
+              <h2 class="text-sm font-bold kuri-text-primary">Application Not Approved</h2>
+              <p class="text-sm font-semibold kuri-text-primary mt-1">${escapeHtml(pass.eventTitle)}</p>
+              <p class="text-xs kuri-text-secondary mt-2">The organizer did not approve this application. No entry pass is available.</p>
+            </div>
+          </div>
+        </section>
+      `;
+          }
+          if (!passUnlocked) {
+            if (pass.status === 'PENDING') {
+              const submitted = new Date(pass.createdAt || '');
+              const submittedLabel = Number.isNaN(submitted.getTime())
+                ? 'Submission timestamp unavailable'
+                : submitted.toLocaleString();
+              return `
+        <section class="kuri-card border border-amber-200 dark:border-amber-900/70 rounded-2xl p-5 space-y-3" aria-label="Application under review">
+          <div class="flex items-start gap-3">
+            <i data-lucide="clock-3" class="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5"></i>
+            <div class="min-w-0">
+              <h2 class="text-sm font-bold kuri-text-primary">Application Under Review</h2>
+              <p class="text-sm font-semibold kuri-text-primary mt-1">${escapeHtml(pass.eventTitle)}</p>
+              <p class="text-[11px] kuri-text-secondary mt-1">Submitted ${escapeHtml(submittedLabel)}</p>
+              <p class="text-xs kuri-text-secondary mt-2">Your QR entry pass will unlock once the organizer approves your application.</p>
+            </div>
+          </div>
+        </section>
+      `;
+            }
+            return `
+        <section class="kuri-card border rounded-2xl p-5 space-y-3" aria-label="Pass unavailable">
+          <div class="flex items-start gap-3">
+            <i data-lucide="ticket" class="w-5 h-5 kuri-text-secondary shrink-0 mt-0.5"></i>
+            <div class="min-w-0">
+              <h2 class="text-sm font-bold kuri-text-primary">Pass Not Available</h2>
+              <p class="text-sm font-semibold kuri-text-primary mt-1">${escapeHtml(pass.eventTitle)}</p>
+              <p class="text-xs kuri-text-secondary mt-2">A QR entry pass is only available after organizer approval.</p>
+            </div>
+          </div>
+        </section>
+      `;
+          }
+          return `
         <div class="kuri-card border rounded-3xl overflow-hidden shadow-md dark:shadow-xl">
           <div class="h-2 bg-gradient-to-r from-[#D20000] via-[#E10600] to-[#8a0000]"></div>
           <div class="p-5 space-y-4">
@@ -951,14 +1006,12 @@ function renderMiniAppPassesView() {
                 <h2 class="text-base font-extrabold kuri-text-primary leading-snug">${escapeHtml(pass.eventTitle)}</h2>
               </div>
               <span class="px-2.5 py-1 rounded-full text-[10px] font-mono font-bold shrink-0 ${
-                pass.checkedIn
+                pass.status === 'CHECKED_IN'
                   ? 'bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800'
-                  : pass.status === 'CONFIRMED'
+                  : pass.status === 'APPROVED'
                     ? 'bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/70'
-                    : pass.status === 'REJECTED'
-                      ? 'bg-red-50 dark:bg-red-950 text-red-700 dark:text-red-400 border border-red-200 dark:border-red-800/70'
-                      : 'bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800/70'
-              }">${pass.checkedIn ? 'CHECKED IN' : escapeHtml(pass.status)}</span>
+                    : 'bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800/70'
+              }">${escapeHtml(pass.status)}</span>
             </div>
 
             <div class="grid grid-cols-2 gap-3 text-xs pt-1">
@@ -989,14 +1042,14 @@ function renderMiniAppPassesView() {
               <div class="bg-white p-3 rounded-2xl border border-zinc-200 dark:border-transparent shadow-inner mb-2.5">
                 <div id="qr-container-${idx}" class="qr-wrapper w-[132px] h-[132px]"></div>
               </div>
-              <div class="font-mono text-xs font-bold kuri-text-primary tracking-wider">${escapeHtml(pass.passId)}</div>
-              <div class="text-[10px] text-zinc-500 mt-0.5">TG ID: ${escapeHtml(appState.profile.tgId)}</div>
+              <div class="font-mono text-xs font-bold kuri-text-primary tracking-wider">${escapeHtml(pass.passCode)}</div>
+              <div class="text-[10px] text-zinc-500 mt-0.5">Entry Pass Code</div>
             </div>
 
             <div class="grid grid-cols-2 gap-2 pt-1">
-              <button onclick="copyPassId('${escapeHtml(pass.passId)}')" class="py-2.5 px-3 rounded-xl kuri-surface border text-xs font-semibold kuri-text-primary flex items-center justify-center gap-1.5 transition active:scale-95 hover:opacity-85">
+              <button onclick="copyPassCode('${escapeHtml(pass.passCode)}')" class="py-2.5 px-3 rounded-xl kuri-surface border text-xs font-semibold kuri-text-primary flex items-center justify-center gap-1.5 transition active:scale-95 hover:opacity-85">
                 <i data-lucide="copy" class="w-3.5 h-3.5"></i>
-                <span>Copy Pass ID</span>
+                <span>Copy Pass Code</span>
               </button>
               <button onclick="sharePassInvite('${escapeHtml(pass.eventTitle)}')" class="py-2.5 px-3 rounded-xl kuri-surface border text-xs font-semibold kuri-text-primary flex items-center justify-center gap-1.5 transition active:scale-95 hover:opacity-85">
                 <i data-lucide="share-2" class="w-3.5 h-3.5"></i>
@@ -1005,8 +1058,8 @@ function renderMiniAppPassesView() {
             </div>
           </div>
         </div>
-      `
-        )
+      `;
+        })
         .join('')}
     </div>
   `;
@@ -1120,12 +1173,16 @@ function updateChromeButtons() {
 
 function generateAllPassQRs() {
   appState.passes.forEach((pass, idx) => {
+    if (
+      !['APPROVED', 'CHECKED_IN'].includes(pass.status)
+      || typeof pass.passCode !== 'string'
+      || !pass.passCode.trim()
+    ) return;
     const container = document.getElementById(`qr-container-${idx}`);
     if (container && window.QRCode) {
       container.innerHTML = '';
       const payload = JSON.stringify({
-        passId: pass.passId,
-        tgId: appState.profile.tgId,
+        passCode: pass.passCode,
         eventId: pass.eventId,
       });
       new window.QRCode(container, {
@@ -1390,9 +1447,8 @@ async function submitApplication(e, eventId) {
     role: appState.selectedRole,
     github,
   };
-  const passId = 'KCE-2026-' + Math.floor(1000 + Math.random() * 9000);
   const newPass = {
-    passId,
+    passCode: null,
     tgId: appState.profile.tgId,
     organizerId: ev.organizerId || 'super_admin',
     organizerName: ev.organizerName || ev.organizer || 'Kuri Creatives & Events',
@@ -1409,7 +1465,7 @@ async function submitApplication(e, eventId) {
     role: appState.selectedRole,
     squadMode: appState.squadMode,
     squadCode,
-    status: ev.approvalMode === 'manual' ? 'UNDER REVIEW' : 'CONFIRMED',
+    status: 'PENDING',
     checkedIn: false,
     checkedInAt: null,
     createdAt: new Date().toISOString(),
@@ -1423,7 +1479,7 @@ async function submitApplication(e, eventId) {
     syncMiniAppHeader();
     updatePassBadge();
     hapticNotification('success');
-    showToast(`Pass ${savedApplication.passId} generated!`);
+    showToast(`Application submitted for ${savedApplication.eventTitle}. Await organizer approval.`);
     switchTab('passes');
   } catch (error) {
     hapticNotification('error');
@@ -1431,19 +1487,19 @@ async function submitApplication(e, eventId) {
   }
 }
 
-function copyPassId(passId) {
+function copyPassCode(passCode) {
   hapticImpact('light');
   if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-    navigator.clipboard.writeText(passId).catch(() => {});
+    navigator.clipboard.writeText(passCode).catch(() => {});
   } else {
     const temp = document.createElement('textarea');
-    temp.value = passId;
+    temp.value = passCode;
     document.body.appendChild(temp);
     temp.select();
     document.execCommand('copy');
     document.body.removeChild(temp);
   }
-  showToast(`Copied ${passId} to clipboard`);
+  showToast(`Copied ${passCode} to clipboard`);
 }
 
 function sharePassInvite(title) {
@@ -1893,7 +1949,7 @@ function renderAdminApplicantsTab(visibleEvents, visibleApps, isSuperAdmin) {
   });
 
   const statusBadgeClass = (status) =>
-    status === 'CONFIRMED'
+    status === 'APPROVED' || status === 'CHECKED_IN'
       ? 'bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/70'
       : status === 'REJECTED'
         ? 'bg-red-50 dark:bg-red-950 text-red-700 dark:text-red-400 border border-red-200 dark:border-red-800/70'
@@ -1920,7 +1976,7 @@ function renderAdminApplicantsTab(visibleEvents, visibleApps, isSuperAdmin) {
           </select>
 
           <select aria-label="Status Filter" onchange="setApplicantStatusFilter(this.value)" class="w-full sm:w-auto kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none">
-            ${['ALL', 'UNDER REVIEW', 'CONFIRMED', 'REJECTED'].map((st) => `<option value="${st}" ${adminState.filterStatus === st ? 'selected' : ''}>${st}</option>`).join('')}
+            ${['ALL', 'PENDING', 'APPROVED', 'REJECTED', 'CHECKED_IN'].map((st) => `<option value="${st}" ${adminState.filterStatus === st ? 'selected' : ''}>${st}</option>`).join('')}
           </select>
 
           <span class="text-xs font-mono kuri-text-secondary px-1">${filtered.length} Showing</span>
@@ -1960,19 +2016,21 @@ function renderAdminApplicantsTab(visibleEvents, visibleApps, isSuperAdmin) {
                 <div class="font-semibold kuri-text-primary">${escapeHtml(app.eventTitle)}</div>
                 <div class="flex flex-wrap items-center gap-1.5">
                   <span class="px-2 py-0.5 rounded kuri-card border text-[10px] font-semibold kuri-text-primary">${escapeHtml(app.role)}</span>
-                  <span class="font-mono text-[10px]">${escapeHtml(app.passId)}</span>
                   ${app.squadCode ? `<span class="font-mono text-[10px] font-bold text-[#D20000] dark:text-[#E10600]">Squad ${escapeHtml(app.squadCode)}</span>` : ''}
                 </div>
+                <div><span class="text-zinc-500">Submitted:</span> ${escapeHtml(app.createdAt || 'N/A')}</div>
                 <div><span class="text-zinc-500">Org:</span> ${escapeHtml(app.organization || 'N/A')}</div>
                 <div><span class="text-zinc-500">Phone:</span> <span class="font-mono">${escapeHtml(app.phone || 'N/A')}</span></div>
                 ${app.github ? `<div><a href="${escapeHtml(app.github)}" target="_blank" rel="noopener noreferrer" class="text-[#D20000] dark:text-[#E10600] hover:underline font-mono break-all inline-flex items-center gap-1"><i data-lucide="external-link" class="w-3 h-3 shrink-0"></i><span>${escapeHtml(app.github)}</span></a></div>` : ''}
                 ${app.pitch ? `<div class="pt-1 italic">"${escapeHtml(app.pitch)}"</div>` : ''}
               </div>
 
-              <div class="grid grid-cols-2 gap-2">
-                <button type="button" onclick="handleUpdateAppStatus('${escapeHtml(app.passId)}', 'CONFIRMED')" class="py-2.5 min-h-[44px] rounded-xl bg-emerald-50 dark:bg-emerald-600/20 hover:bg-emerald-100 dark:hover:bg-emerald-600/30 border border-emerald-200 dark:border-emerald-700/50 text-emerald-700 dark:text-emerald-300 text-xs font-bold transition active:scale-95">Approve</button>
-                <button type="button" onclick="handleUpdateAppStatus('${escapeHtml(app.passId)}', 'REJECTED')" class="py-2.5 min-h-[44px] rounded-xl kuri-surface hover:opacity-85 border kuri-text-secondary text-xs font-bold transition active:scale-95">Reject</button>
-              </div>
+              ${app.status === 'PENDING' ? `
+                <div class="grid grid-cols-2 gap-2">
+                  <button type="button" onclick="handleUpdateAppStatus('${escapeHtml(app.passId)}', 'APPROVED')" class="py-2.5 min-h-[44px] rounded-xl bg-emerald-50 dark:bg-emerald-600/20 hover:bg-emerald-100 dark:hover:bg-emerald-600/30 border border-emerald-200 dark:border-emerald-700/50 text-emerald-700 dark:text-emerald-300 text-xs font-bold transition active:scale-95">Approve</button>
+                  <button type="button" onclick="handleUpdateAppStatus('${escapeHtml(app.passId)}', 'REJECTED')" class="py-2.5 min-h-[44px] rounded-xl kuri-surface hover:opacity-85 border kuri-text-secondary text-xs font-bold transition active:scale-95">Reject</button>
+                </div>
+              ` : ''}
             </div>
           `
             )
@@ -1985,7 +2043,7 @@ function renderAdminApplicantsTab(visibleEvents, visibleApps, isSuperAdmin) {
             <thead>
               <tr class="border-b border-zinc-200 dark:border-zinc-800 text-[10px] font-mono uppercase tracking-wider kuri-text-secondary">
                 <th class="py-3 px-4">Applicant</th>
-                <th class="py-3 px-4">Event &amp; Pass</th>
+                <th class="py-3 px-4">Event</th>
                 <th class="py-3 px-4">Role / Org / GitHub</th>
                 <th class="py-3 px-4">Status</th>
                 <th class="py-3 px-4 text-right">Actions</th>
@@ -2003,7 +2061,7 @@ function renderAdminApplicantsTab(visibleEvents, visibleApps, isSuperAdmin) {
                   </td>
                   <td class="py-3.5 px-4 align-top">
                     <div class="font-semibold kuri-text-primary">${escapeHtml(app.eventTitle)}</div>
-                    <div class="font-mono text-[11px] kuri-text-secondary">${escapeHtml(app.passId)}</div>
+                    <div class="font-mono text-[10px] text-zinc-500">Submitted ${escapeHtml(app.createdAt || 'N/A')}</div>
                     ${app.squadCode ? `<div class="font-mono text-[11px] text-[#D20000] dark:text-[#E10600]">Squad: ${escapeHtml(app.squadCode)}</div>` : ''}
                   </td>
                   <td class="py-3.5 px-4 align-top max-w-xs">
@@ -2016,8 +2074,10 @@ function renderAdminApplicantsTab(visibleEvents, visibleApps, isSuperAdmin) {
                   </td>
                   <td class="py-3.5 px-4 align-top text-right whitespace-nowrap">
                     <div class="inline-flex items-center gap-1.5">
-                      <button type="button" onclick="handleUpdateAppStatus('${escapeHtml(app.passId)}', 'CONFIRMED')" class="px-3 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-600/20 hover:bg-emerald-100 dark:hover:bg-emerald-600/30 border border-emerald-200 dark:border-emerald-700/50 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold transition">Approve</button>
-                      <button type="button" onclick="handleUpdateAppStatus('${escapeHtml(app.passId)}', 'REJECTED')" class="px-3 py-1.5 rounded-lg kuri-surface hover:opacity-85 border kuri-text-secondary text-[11px] font-bold transition">Reject</button>
+                      ${app.status === 'PENDING' ? `
+                        <button type="button" onclick="handleUpdateAppStatus('${escapeHtml(app.passId)}', 'APPROVED')" class="px-3 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-600/20 hover:bg-emerald-100 dark:hover:bg-emerald-600/30 border border-emerald-200 dark:border-emerald-700/50 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold transition">Approve</button>
+                        <button type="button" onclick="handleUpdateAppStatus('${escapeHtml(app.passId)}', 'REJECTED')" class="px-3 py-1.5 rounded-lg kuri-surface hover:opacity-85 border kuri-text-secondary text-[11px] font-bold transition">Reject</button>
+                      ` : ''}
                     </div>
                   </td>
                 </tr>
@@ -2036,11 +2096,18 @@ function renderAdminApplicantsTab(visibleEvents, visibleApps, isSuperAdmin) {
 function renderAdminScannerTab(visibleEvents, visibleApps) {
   const events = visibleEvents;
   const allApps = visibleApps;
-  const confirmed = allApps.filter((a) => {
-    const matchEv = adminState.scannerEventId === 'ALL' || a.eventId === adminState.scannerEventId;
-    return matchEv && a.status === 'CONFIRMED';
-  });
-  const checkedIn = confirmed.filter((a) => a.checkedIn).length;
+  const isSelectedEvent = (application) =>
+    adminState.scannerEventId === 'ALL' || application.eventId === adminState.scannerEventId;
+  const approved = allApps.filter((application) =>
+    isSelectedEvent(application)
+    && application.status === 'APPROVED'
+    && typeof application.passCode === 'string'
+    && application.passCode.trim().length > 0
+  );
+  const checkedIn = allApps.filter((application) =>
+    isSelectedEvent(application) && application.status === 'CHECKED_IN'
+  );
+  const passCount = approved.length + checkedIn.length;
 
   return `
     <div class="max-w-xl mx-auto space-y-5">
@@ -2048,10 +2115,10 @@ function renderAdminScannerTab(visibleEvents, visibleApps) {
         <div class="flex items-center justify-between gap-3">
           <div>
             <h2 class="text-base font-extrabold kuri-text-primary">Door Check-In Scanner</h2>
-            <p class="text-xs kuri-text-secondary">One-handed venue QR scan or manual Pass ID</p>
+            <p class="text-xs kuri-text-secondary">Scan an approved entry QR or enter its pass code.</p>
           </div>
           <div class="text-right shrink-0">
-            <div class="text-lg font-extrabold font-mono text-emerald-600 dark:text-emerald-400">${checkedIn} / ${confirmed.length}</div>
+            <div class="text-lg font-extrabold font-mono text-emerald-600 dark:text-emerald-400">${checkedIn.length} / ${passCount}</div>
             <div class="text-[10px] text-zinc-500 uppercase">Checked In</div>
           </div>
         </div>
@@ -2064,22 +2131,68 @@ function renderAdminScannerTab(visibleEvents, visibleApps) {
         <div>
           <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Active Event Filter</label>
           <select aria-label="Active Event Filter" onchange="setScannerEvent(this.value)" class="w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none">
-            <option value="ALL" ${adminState.scannerEventId === 'ALL' ? 'selected' : ''}>All Confirmed Events</option>
+            <option value="ALL" ${adminState.scannerEventId === 'ALL' ? 'selected' : ''}>All Approved Events</option>
             ${events.map((e) => `<option value="${escapeHtml(e.id)}" ${adminState.scannerEventId === e.id ? 'selected' : ''}>${escapeHtml(e.title)}</option>`).join('')}
           </select>
         </div>
 
         <div class="space-y-2 pt-2 border-t border-zinc-200 dark:border-zinc-800">
-          <label class="block text-[11px] font-semibold kuri-text-secondary">Manual Pass ID / QR JSON</label>
+          <label class="block text-[11px] font-semibold kuri-text-secondary">Manual Pass Code / QR</label>
           <div class="flex flex-col sm:flex-row gap-2">
-            <input id="adminScanInput" type="text" placeholder="KCE-2026-XXXX" class="w-full sm:flex-1 kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs font-mono uppercase outline-none" />
+            <input id="adminScanInput" type="text" placeholder="KURI-ABCD-EFGH" class="w-full sm:flex-1 kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs font-mono uppercase outline-none" />
             <button type="button" onclick="handleManualCheckIn()" class="w-full sm:w-auto px-5 py-2.5 min-h-[44px] rounded-xl kuri-surface border kuri-text-primary hover:opacity-85 text-xs font-bold transition shrink-0">Verify Pass</button>
           </div>
         </div>
 
         ${
           adminState.lastScanResult
-            ? `<div class="rounded-xl p-3 border text-xs ${adminState.lastScanResult.ok ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-300' : 'bg-red-50 dark:bg-red-950/40 border-red-200 dark:border-red-900/60 text-red-700 dark:text-red-300'}">${escapeHtml(adminState.lastScanResult.message)}</div>`
+            ? `
+          <section aria-live="polite" class="overflow-hidden rounded-2xl border ${
+            adminState.lastScanResult.ok
+              ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40'
+              : 'border-red-300 dark:border-red-900 bg-red-50 dark:bg-red-950/40'
+          }">
+            <div class="h-1 ${adminState.lastScanResult.ok ? 'bg-emerald-500' : 'bg-red-600'}"></div>
+            <div class="p-4 space-y-3">
+              <div class="flex items-start gap-3">
+                <div class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                  adminState.lastScanResult.ok
+                    ? 'bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300'
+                    : 'bg-red-100 dark:bg-red-900/50 text-red-700 dark:text-red-300'
+                }">
+                  <i data-lucide="${adminState.lastScanResult.ok ? 'circle-check' : 'circle-x'}" class="w-5 h-5"></i>
+                </div>
+                <div class="min-w-0 flex-1">
+                  <div class="text-[10px] font-mono font-bold uppercase tracking-wider ${
+                    adminState.lastScanResult.ok ? 'text-emerald-700 dark:text-emerald-300' : 'text-red-700 dark:text-red-300'
+                  }">${adminState.lastScanResult.ok ? 'CHECK-IN APPROVED' : 'CHECK-IN NOT APPROVED'}</div>
+                  <h3 class="text-sm font-extrabold kuri-text-primary mt-0.5">${escapeHtml(adminState.lastScanResult.title || 'Pass Verification')}</h3>
+                  <p class="text-xs kuri-text-secondary mt-1">${escapeHtml(adminState.lastScanResult.message)}</p>
+                </div>
+              </div>
+              ${adminState.lastScanResult.ok ? `
+                <div class="grid grid-cols-2 gap-3 rounded-xl kuri-card border p-3 text-xs">
+                  <div class="min-w-0">
+                    <div class="text-[10px] font-mono uppercase kuri-text-secondary">Attendee</div>
+                    <div class="font-semibold kuri-text-primary truncate">${escapeHtml(adminState.lastScanResult.attendeeName)}</div>
+                  </div>
+                  <div class="min-w-0">
+                    <div class="text-[10px] font-mono uppercase kuri-text-secondary">Event</div>
+                    <div class="font-semibold kuri-text-primary truncate">${escapeHtml(adminState.lastScanResult.eventTitle)}</div>
+                  </div>
+                  <div class="min-w-0">
+                    <div class="text-[10px] font-mono uppercase kuri-text-secondary">Pass Code</div>
+                    <div class="font-mono font-bold kuri-text-primary truncate">${escapeHtml(adminState.lastScanResult.passCode)}</div>
+                  </div>
+                  <div class="min-w-0">
+                    <div class="text-[10px] font-mono uppercase kuri-text-secondary">Checked In</div>
+                    <div class="font-semibold kuri-text-primary truncate">${escapeHtml(adminState.lastScanResult.checkedInAt || 'Just now')}</div>
+                  </div>
+                </div>
+              ` : ''}
+            </div>
+          </section>
+        `
             : ''
         }
       </div>
@@ -2398,7 +2511,7 @@ function renderAdminApp() {
     adminState.activeTab = 'events';
   }
 
-  const pendingCount = visibleApps.filter((a) => a.status === 'UNDER REVIEW').length;
+  const pendingCount = visibleApps.filter((a) => a.status === 'PENDING').length;
   const checkedInCount = visibleApps.filter((a) => a.checkedIn).length;
   const orgInitials = String(adminState.auth.name || adminState.auth.orgName || 'KO').slice(0, 2).toUpperCase();
   const isDark = document.documentElement.classList.contains('dark');
@@ -2976,11 +3089,16 @@ function setApplicantStatusFilter(val) {
 async function handleUpdateAppStatus(passId, status) {
   try {
     await updateApplicationStatus(passId, status);
-    hapticNotification(status === 'CONFIRMED' ? 'success' : 'warning');
-    showToast(`Pass ${passId} marked ${status}`, 'adminToast', 'adminToastText');
+    hapticNotification(status === 'APPROVED' ? 'success' : 'warning');
+    showToast(
+      status === 'APPROVED' ? 'Application approved and entry pass unlocked.' : 'Application rejected.',
+      'adminToast',
+      'adminToastText'
+    );
     renderAdminApp();
   } catch (error) {
     showToast(error.message || 'Could not update the application status.', 'adminToast', 'adminToastText');
+    renderAdminApp();
   }
 }
 
@@ -2992,9 +3110,22 @@ function exportApplicantsCsv() {
     return;
   }
 
-  const headers = ['PassID', 'TG_ID', 'Organizer', 'Event', 'Name', 'Handle', 'Phone', 'Organization', 'Role', 'SquadCode', 'Status', 'CheckedIn'];
+  const headers = ['PassCode', 'TG_ID', 'Organizer', 'Event', 'Name', 'Handle', 'Phone', 'Organization', 'Role', 'SquadCode', 'Status', 'CheckedIn'];
   const rows = apps.map((a) =>
-    [a.passId, a.tgId, a.organizerName || '', a.eventTitle, a.attendeeName, a.handle, a.phone, a.organization, a.role, a.squadCode || '', a.status, a.checkedIn ? 'YES' : 'NO']
+    [
+      ['APPROVED', 'CHECKED_IN'].includes(a.status) ? a.passCode || '' : '',
+      a.tgId,
+      a.organizerName || '',
+      a.eventTitle,
+      a.attendeeName,
+      a.handle,
+      a.phone,
+      a.organization,
+      a.role,
+      a.squadCode || '',
+      a.status,
+      a.checkedIn ? 'YES' : 'NO',
+    ]
       .map((cell) => `"${String(cell ?? '').replaceAll('"', '""')}"`)
       .join(',')
   );
@@ -3019,50 +3150,90 @@ function setScannerEvent(val) {
 
 async function processAdminCheckIn(rawInput) {
   const input = String(rawInput || '').trim();
-  let targetId = input.toUpperCase();
+  let targetCode = input.toUpperCase();
 
   if (input.startsWith('{')) {
     try {
       const parsed = JSON.parse(input);
-      if (parsed.passId) targetId = String(parsed.passId).trim().toUpperCase();
+      targetCode = typeof parsed.passCode === 'string' ? parsed.passCode.trim().toUpperCase() : '';
     } catch {
-      adminState.lastScanResult = { ok: false, message: 'Invalid QR JSON payload' };
+      adminState.lastScanResult = {
+        ok: false,
+        title: 'Invalid QR Code',
+        message: 'This QR code does not contain a valid Kuri pass code.',
+      };
       renderAdminApp();
       return;
     }
   }
 
   const { visibleApps } = getAdminScopeData();
-  const app = visibleApps.find((a) => a.passId.toUpperCase() === targetId);
+  const app = visibleApps.find(
+    (application) => typeof application.passCode === 'string'
+      && application.passCode.toUpperCase() === targetCode
+  );
   if (!app) {
     hapticNotification('error');
-    adminState.lastScanResult = { ok: false, message: `Pass "${targetId}" not found in your scope.` };
+    adminState.lastScanResult = {
+      ok: false,
+      title: 'Pass Not Found',
+      message: `No approved pass matches "${targetCode || input}" in your organizer scope.`,
+    };
     renderAdminApp();
     return;
   }
 
   if (adminState.scannerEventId !== 'ALL' && app.eventId !== adminState.scannerEventId) {
     hapticNotification('error');
-    adminState.lastScanResult = { ok: false, message: `Pass ${app.passId} is for "${app.eventTitle}", not the selected event.` };
+    adminState.lastScanResult = {
+      ok: false,
+      title: 'Event Does Not Match',
+      message: `This pass is for "${app.eventTitle}", not the selected event.`,
+    };
     renderAdminApp();
     return;
   }
 
-  if (app.status !== 'CONFIRMED') {
+  if (!app.passCode || app.status !== 'APPROVED') {
     hapticNotification('error');
-    adminState.lastScanResult = { ok: false, message: `Pass ${app.passId} is ${app.status} and cannot check in.` };
+    const alreadyCheckedIn = app.status === 'CHECKED_IN';
+    adminState.lastScanResult = {
+      ok: false,
+      title: alreadyCheckedIn
+        ? 'Already Checked In'
+        : app.status === 'REJECTED'
+          ? 'Application Not Approved'
+          : 'Application Under Review',
+      message: alreadyCheckedIn
+        ? 'This entry pass has already been used.'
+        : 'Only an approved application with a valid pass code can check in.',
+    };
     renderAdminApp();
     return;
   }
 
   try {
-    await markApplicationCheckedIn(app.passId);
+    const checkedIn = await markApplicationCheckedIn(app.passCode);
     hapticNotification('success');
-    adminState.lastScanResult = { ok: true, message: `Checked in ${app.attendeeName} (${app.passId}) for ${app.eventTitle}.` };
+    adminState.lastScanResult = {
+      ok: true,
+      title: 'Entry Pass Approved',
+      message: 'Pass verified and check-in completed.',
+      attendeeName: checkedIn.attendeeName,
+      eventTitle: checkedIn.eventTitle,
+      passCode: checkedIn.passCode,
+      checkedInAt: checkedIn.checkedInAt
+        ? new Date(checkedIn.checkedInAt).toLocaleString()
+        : 'Just now',
+    };
     renderAdminApp();
   } catch (error) {
     hapticNotification('error');
-    adminState.lastScanResult = { ok: false, message: error.message || 'Could not check in this pass.' };
+    adminState.lastScanResult = {
+      ok: false,
+      title: 'Check-In Failed',
+      message: error.message || 'Could not check in this pass.',
+    };
     renderAdminApp();
   }
 }
@@ -3070,7 +3241,7 @@ async function processAdminCheckIn(rawInput) {
 function handleScanQr() {
   const opened = showScanQrPopup((qrText) => processAdminCheckIn(qrText));
   if (!opened) {
-    showToast('Telegram camera unavailable in desktop browser — use manual Pass ID below', 'adminToast', 'adminToastText');
+    showToast('Telegram camera unavailable in desktop browser — enter the pass code below', 'adminToast', 'adminToastText');
   }
 }
 
@@ -3200,7 +3371,7 @@ Object.assign(window, {
   setSquadMode,
   updatePitchCounter,
   submitApplication,
-  copyPassId,
+  copyPassCode,
   sharePassInvite,
   saveBuilderProfile,
   showToast,

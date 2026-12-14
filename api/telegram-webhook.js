@@ -111,7 +111,7 @@ async function handleCommand(command, message, botToken) {
         botToken,
         chatId,
         text,
-        appButton("View My QR Pass", `${APP_URL}/app.html`),
+        appButton("View My QR Pass", `${APP_URL}/app.html?startapp=mypass`),
       );
       return;
     }

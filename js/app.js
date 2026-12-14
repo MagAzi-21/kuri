@@ -3313,7 +3313,10 @@ async function bootstrap() {
     const params = new URLSearchParams(window.location.search);
     const tgStartParam = window.Telegram?.WebApp?.initDataUnsafe?.start_param;
     const startParam = tgStartParam || params.get('startapp');
-    if (startParam === 'apply') {
+    if (startParam === 'mypass') {
+      appState.activeTab = 'passes';
+      appState.activeEventId = null;
+    } else if (startParam === 'apply') {
       appState.activeTab = 'events';
       appState.activeEventId = null;
     } else {

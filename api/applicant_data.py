@@ -56,6 +56,23 @@ def _application_from_row(row):
     }
 
 
+def _find_existing_application(event_id, telegram_id, project_url, api_key):
+    rows = _supabase_request(
+        "GET",
+        "applications",
+        api_key,
+        project_url,
+        params={
+            "select": "pass_id,pass_code,tg_id,event_id,organizer_id,status,checked_in,checked_in_at,created_at,payload",
+            "event_id": f"eq.{event_id}",
+            "tg_id": f"eq.{telegram_id}",
+            "order": "created_at.desc",
+            "limit": "1",
+        },
+    )
+    return rows[0] if rows else None
+
+
 def _clean_profile(body, telegram_id):
     profile = body.get("profile")
     if not isinstance(profile, dict):
@@ -146,6 +163,16 @@ def _handle_action(action, body, telegram_user, project_url, api_key, bot_token)
         event_id = body.get("eventId")
         if not isinstance(event_id, str) or not event_id.strip():
             raise ValueError("An event ID is required.")
+        event_id = event_id.strip()
+        existing_application = _find_existing_application(
+            event_id,
+            telegram_id,
+            project_url,
+            api_key,
+        )
+        if existing_application:
+            return {"application": _application_from_row(existing_application)}
+
         event_rows = _supabase_request(
             "GET",
             "events",
@@ -153,7 +180,7 @@ def _handle_action(action, body, telegram_user, project_url, api_key, bot_token)
             project_url,
             params={
                 "select": "id,status,organizer_id,payload",
-                "id": f"eq.{event_id.strip()}",
+                "id": f"eq.{event_id}",
                 "status": "eq.OPEN",
                 "limit": "1",
             },
@@ -218,23 +245,41 @@ def _handle_action(action, body, telegram_user, project_url, api_key, bot_token)
             "status": status,
             "createdAt": created_at,
         }
-        rows = _supabase_request(
-            "POST",
-            "applications",
-            api_key,
-            project_url,
-            payload={
-                "pass_id": pass_id,
-                "pass_code": None,
-                "tg_id": telegram_id,
-                "event_id": event["id"],
-                "organizer_id": organizer_id,
-                "status": status,
-                "checked_in": False,
-                "payload": record,
-            },
-            prefer="return=representation",
-        )
+        try:
+            rows = _supabase_request(
+                "POST",
+                "applications",
+                api_key,
+                project_url,
+                payload={
+                    "pass_id": pass_id,
+                    "pass_code": None,
+                    "tg_id": telegram_id,
+                    "event_id": event["id"],
+                    "organizer_id": organizer_id,
+                    "status": status,
+                    "checked_in": False,
+                    "payload": record,
+                },
+                prefer="return=representation",
+            )
+        except requests.HTTPError as exc:
+            error_response = getattr(exc, "response", None)
+            try:
+                error_code = error_response.json().get("code")
+            except (AttributeError, ValueError):
+                error_code = None
+            if error_code != "23505":
+                raise
+            existing_application = _find_existing_application(
+                event_id,
+                telegram_id,
+                project_url,
+                api_key,
+            )
+            if not existing_application:
+                raise
+            return {"application": _application_from_row(existing_application)}
         return {"application": _application_from_row(rows[0])}
 
     raise ValueError("Unsupported applicant data action.")

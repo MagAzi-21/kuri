@@ -463,6 +463,7 @@ const appState = {
   activeEventId: null,
   verifiedChannels: {},
   verifyingChannels: {},
+  submittingApplications: new Set(),
   eligibilityChecks: {},
   eligibilityUnlocked: false,
   selectedRole: 'Backend / Cloud',
@@ -903,7 +904,7 @@ function renderMiniAppEventDetailView(eventId) {
               </div>
             </div>
 
-            <button type="submit" class="w-full py-3.5 rounded-xl bg-[#D20000] hover:bg-[#B91C1C] dark:hover:bg-[#E10600] text-white font-extrabold text-xs tracking-wider uppercase flex items-center justify-center gap-2 transition active:scale-[0.98] shadow-lg shadow-red-950/30">
+            <button type="submit" class="w-full py-3.5 rounded-xl bg-[#D20000] hover:bg-[#B91C1C] dark:hover:bg-[#E10600] disabled:opacity-60 disabled:cursor-not-allowed text-white font-extrabold text-xs tracking-wider uppercase flex items-center justify-center gap-2 transition active:scale-[0.98] shadow-lg shadow-red-950/30">
               <i data-lucide="check-circle" class="w-4 h-4"></i>
               <span>Submit Application</span>
             </button>
@@ -1421,6 +1422,18 @@ async function submitApplication(e, eventId) {
   e.preventDefault();
   const ev = getEvents().find((item) => item.id === eventId);
   if (!ev) return;
+  if (appState.submittingApplications.has(eventId)) return;
+
+  const existingApplication = appState.passes.find(
+    (application) =>
+      String(application.tgId) === String(appState.profile.tgId)
+      && String(application.eventId) === String(eventId)
+  );
+  if (existingApplication) {
+    showToast('You already applied for this event. Check My Pass for updates.');
+    switchTab('passes');
+    return;
+  }
 
   const fullName = document.getElementById('appFullName').value.trim();
   const handle = document.getElementById('appHandle').value.trim();
@@ -1472,6 +1485,15 @@ async function submitApplication(e, eventId) {
     eligibilityChecks: { ...appState.eligibilityChecks },
   };
 
+  const submitButton = e.currentTarget?.querySelector('button[type="submit"]');
+  const submitLabel = submitButton?.querySelector('span');
+  appState.submittingApplications.add(eventId);
+  if (submitButton) {
+    submitButton.disabled = true;
+    submitButton.setAttribute('aria-busy', 'true');
+  }
+  if (submitLabel) submitLabel.textContent = 'Submitting...';
+
   try {
     await saveUserProfile(appState.profile.tgId, appState.profile);
     const savedApplication = await saveApplication(newPass);
@@ -1484,6 +1506,13 @@ async function submitApplication(e, eventId) {
   } catch (error) {
     hapticNotification('error');
     showToast(error.message || 'Could not submit the application. Try again.');
+  } finally {
+    appState.submittingApplications.delete(eventId);
+    if (submitButton) {
+      submitButton.disabled = false;
+      submitButton.removeAttribute('aria-busy');
+    }
+    if (submitLabel) submitLabel.textContent = 'Submit Application';
   }
 }
 

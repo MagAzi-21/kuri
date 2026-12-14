@@ -322,7 +322,11 @@ async function saveApplication(appObj) {
     });
     const saved = result.application;
     const apps = getApplications().filter((item) => String(item.tgId) !== String(saved.tgId));
-    const userApps = getApplications().filter((item) => String(item.tgId) === String(saved.tgId));
+    const userApps = getApplications().filter(
+      (item) =>
+        String(item.tgId) === String(saved.tgId)
+        && String(item.passId) !== String(saved.passId)
+    );
     userApps.unshift(saved);
     cacheApplications([...userApps, ...apps]);
     writeJson(passesKey(saved.tgId), userApps);
@@ -330,6 +334,13 @@ async function saveApplication(appObj) {
   }
 
   const apps = getApplications();
+  const existingApplication = apps.find(
+    (item) =>
+      String(item.tgId) === String(appObj.tgId)
+      && String(item.eventId) === String(appObj.eventId)
+  );
+  if (existingApplication) return existingApplication;
+
   const record = {
     ...appObj,
     passId: appObj.passId || generateApplicationRecordId(),

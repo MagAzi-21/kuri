@@ -40,6 +40,18 @@ create table if not exists public.applications (
   updated_at timestamptz not null default now()
 );
 
+create table if not exists public.application_submission_keys (
+  event_id text not null,
+  tg_id bigint not null,
+  primary key (event_id, tg_id)
+);
+
+insert into public.application_submission_keys (event_id, tg_id)
+select distinct event_id, tg_id
+from public.applications
+where true
+on conflict (event_id, tg_id) do nothing;
+
 alter table public.applications
   add column if not exists pass_code text;
 
@@ -313,6 +325,36 @@ begin
 end;
 $$;
 
+create or replace function public.claim_application_submission_key()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if tg_op = 'UPDATE' then
+    if new.event_id is distinct from old.event_id
+       or new.tg_id is distinct from old.tg_id then
+      raise exception 'Application event and Telegram user cannot be changed'
+        using errcode = '23514';
+    end if;
+    return new;
+  end if;
+
+  insert into public.application_submission_keys (event_id, tg_id)
+  values (new.event_id, new.tg_id)
+  on conflict (event_id, tg_id) do nothing;
+
+  if not found then
+    raise exception 'An application already exists for this event and Telegram user'
+      using errcode = '23505',
+        constraint = 'applications_event_tg_id_unique';
+  end if;
+
+  return new;
+end;
+$$;
+
 create or replace function public.guard_event_featured()
 returns trigger
 language plpgsql
@@ -356,6 +398,11 @@ create trigger applications_enforce_pass_approval
   before insert or update on public.applications
   for each row execute procedure public.enforce_application_pass_approval();
 
+drop trigger if exists applications_claim_submission_key on public.applications;
+create trigger applications_claim_submission_key
+  before insert or update on public.applications
+  for each row execute procedure public.claim_application_submission_key();
+
 drop trigger if exists applicant_profiles_set_updated_at on public.applicant_profiles;
 create trigger applicant_profiles_set_updated_at
   before update on public.applicant_profiles
@@ -374,10 +421,17 @@ create trigger events_guard_featured
 alter table public.profiles enable row level security;
 alter table public.events enable row level security;
 alter table public.applications enable row level security;
+alter table public.application_submission_keys enable row level security;
 alter table public.applicant_profiles enable row level security;
 
 revoke all on public.profiles, public.events, public.applications, public.applicant_profiles
   from public, anon, authenticated;
+revoke all on public.application_submission_keys
+  from public, anon, authenticated;
+revoke all on function public.claim_application_submission_key()
+  from public, anon, authenticated;
+grant execute on function public.claim_application_submission_key()
+  to service_role;
 
 grant select on public.profiles to authenticated;
 grant update (full_name, org_name, telegram_id) on public.profiles to authenticated;

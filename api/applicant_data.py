@@ -118,6 +118,72 @@ def _validate_event_eligibility(event_payload, body, telegram_user, bot_token):
             raise ValueError(error or f"Join {chat_id} before applying.")
 
 
+def _validate_custom_answers(event_payload, submitted_answers):
+    questions = event_payload.get("customQuestions", event_payload.get("custom_questions", []))
+    if not isinstance(questions, list):
+        raise ValueError("This campaign has an invalid application form.")
+    if not isinstance(submitted_answers, dict):
+        raise ValueError("Application answers must be an object.")
+
+    question_ids = set()
+    cleaned_answers = {}
+    allowed_types = {"short_text", "long_text", "select", "multi_select", "number"}
+    for question in questions:
+        if not isinstance(question, dict):
+            raise ValueError("This campaign has an invalid application question.")
+        question_id = question.get("id")
+        field_type = question.get("type")
+        if not isinstance(question_id, str) or not question_id or question_id in question_ids:
+            raise ValueError("This campaign has an invalid application question ID.")
+        if field_type not in allowed_types:
+            raise ValueError("This campaign has an unsupported application field.")
+        question_ids.add(question_id)
+
+        value = submitted_answers.get(question_id)
+        if field_type == "multi_select":
+            if value is None:
+                value = []
+            if not isinstance(value, list) or any(not isinstance(item, str) for item in value):
+                raise ValueError("Select valid options for every multi-select question.")
+            options = question.get("options", [])
+            if not isinstance(options, list) or any(item not in options for item in value):
+                raise ValueError("Select valid options for every multi-select question.")
+            value = list(dict.fromkeys(item.strip() for item in value if item.strip()))
+        elif field_type == "number":
+            if value in (None, ""):
+                value = None
+            elif isinstance(value, bool):
+                raise ValueError("Enter a valid number for every number question.")
+            else:
+                try:
+                    value = float(value)
+                except (TypeError, ValueError) as exc:
+                    raise ValueError("Enter a valid number for every number question.") from exc
+                if not value.is_integer():
+                    raise ValueError("Enter a whole number for every number question.")
+                value = int(value)
+        else:
+            if value is None:
+                value = ""
+            if not isinstance(value, str):
+                raise ValueError("Enter text for every text question.")
+            value = value.strip()[:5000 if field_type == "long_text" else 500]
+            if field_type == "select":
+                options = question.get("options", [])
+                if value and (not isinstance(options, list) or value not in options):
+                    raise ValueError("Select a valid option.")
+
+        if question.get("required", False):
+            is_empty = value is None or value == "" or value == []
+            if is_empty:
+                raise ValueError(f"{question.get('label') or 'A required question'} is required.")
+        cleaned_answers[question_id] = value
+
+    if any(key not in question_ids for key in submitted_answers):
+        raise ValueError("The submitted form has changed. Reload the campaign and try again.")
+    return cleaned_answers
+
+
 def _handle_action(action, body, telegram_user, project_url, api_key, bot_token):
     telegram_id = int(telegram_user["id"])
 
@@ -179,7 +245,7 @@ def _handle_action(action, body, telegram_user, project_url, api_key, bot_token)
             api_key,
             project_url,
             params={
-                "select": "id,status,organizer_id,payload",
+                "select": "id,status,organizer_id,payload,campaign_type,pass_mode,cta_label,application_deadline,event_date",
                 "id": f"eq.{event_id}",
                 "status": "eq.OPEN",
                 "limit": "1",
@@ -189,10 +255,24 @@ def _handle_action(action, body, telegram_user, project_url, api_key, bot_token)
             raise ValueError("This event is no longer open for applications.")
 
         event = event_rows[0]
+        deadline = event.get("application_deadline")
+        if deadline:
+            try:
+                deadline_at = datetime.fromisoformat(deadline.replace("Z", "+00:00"))
+            except (AttributeError, ValueError) as exc:
+                raise ValueError("This campaign has an invalid application deadline.") from exc
+            if deadline_at.tzinfo is None:
+                deadline_at = deadline_at.replace(tzinfo=timezone.utc)
+            if deadline_at <= datetime.now(timezone.utc):
+                raise ValueError("The application deadline for this campaign has passed.")
         event_payload = event.get("payload")
         if not isinstance(event_payload, dict):
             event_payload = {}
         _validate_event_eligibility(event_payload, body, telegram_user, bot_token)
+        custom_answers = _validate_custom_answers(
+            event_payload,
+            body.get("answers", {}),
+        )
         applicant = body.get("applicant")
         if not isinstance(applicant, dict):
             raise ValueError("Application details are required.")
@@ -237,8 +317,12 @@ def _handle_action(action, body, telegram_user, project_url, api_key, bot_token)
             "organizerName": organizer_name,
             "eventId": event["id"],
             "eventTitle": event_payload.get("title", ""),
+            "campaignType": event.get("campaign_type") or event_payload.get("campaignType", "event"),
+            "passMode": event.get("pass_mode") or event_payload.get("passMode", "qr_entry"),
+            "ctaLabel": event.get("cta_label") or event_payload.get("ctaLabel", "Apply Now"),
             "dateDisplay": event_payload.get("dateDisplay", ""),
             "venue": event_payload.get("venue", ""),
+            "answers": custom_answers,
             **cleaned_applicant,
             "checkedIn": False,
             "checkedInAt": None,

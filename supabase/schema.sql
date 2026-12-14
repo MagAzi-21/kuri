@@ -19,11 +19,33 @@ create table if not exists public.events (
   featured boolean not null default false,
   organizer_id text not null,
   date_iso text,
+  event_date timestamptz,
+  campaign_type text not null default 'event'
+    check (campaign_type in ('event', 'recruitment', 'hackathon', 'workshop', 'custom')),
+  application_deadline timestamptz,
+  pass_mode text not null default 'qr_entry'
+    check (pass_mode in ('qr_entry', 'digital_badge', 'status_only')),
+  cta_label text not null default 'Apply Now',
   applicant_count integer not null default 0 check (applicant_count >= 0),
   payload jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+alter table public.events
+  add column if not exists event_date timestamptz,
+  add column if not exists campaign_type text not null default 'event',
+  add column if not exists application_deadline timestamptz,
+  add column if not exists pass_mode text not null default 'qr_entry',
+  add column if not exists cta_label text not null default 'Apply Now';
+
+alter table public.events
+  drop constraint if exists events_campaign_type_check,
+  drop constraint if exists events_pass_mode_check,
+  add constraint events_campaign_type_check
+    check (campaign_type in ('event', 'recruitment', 'hackathon', 'workshop', 'custom')),
+  add constraint events_pass_mode_check
+    check (pass_mode in ('qr_entry', 'digital_badge', 'status_only'));
 
 create table if not exists public.applications (
   pass_id text primary key,
@@ -296,6 +318,28 @@ begin
 end;
 $$;
 
+create or replace function public.require_qr_entry_for_checkin()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if new.status = 'CHECKED_IN'
+     and old.status is distinct from new.status
+     and not exists (
+       select 1
+       from public.events
+       where id = new.event_id
+         and pass_mode = 'qr_entry'
+     ) then
+    raise exception 'Only QR entry campaigns can check in an application'
+      using errcode = '23514';
+  end if;
+  return new;
+end;
+$$;
+
 create or replace function public.enforce_application_pass_approval()
 returns trigger
 language plpgsql
@@ -419,6 +463,11 @@ create trigger applications_claim_submission_key
   before insert or update on public.applications
   for each row execute procedure public.claim_application_submission_key();
 
+drop trigger if exists applications_require_qr_entry_for_checkin on public.applications;
+create trigger applications_require_qr_entry_for_checkin
+  before update of status on public.applications
+  for each row execute procedure public.require_qr_entry_for_checkin();
+
 drop trigger if exists applicant_profiles_set_updated_at on public.applicant_profiles;
 create trigger applicant_profiles_set_updated_at
   before update on public.applicant_profiles
@@ -525,6 +574,8 @@ revoke all on public.application_submission_keys
 revoke all on public.application_duplicate_archive
   from public, anon, authenticated, service_role;
 revoke all on function public.claim_application_submission_key()
+  from public, anon, authenticated;
+revoke all on function public.require_qr_entry_for_checkin()
   from public, anon, authenticated;
 grant execute on function public.claim_application_submission_key()
   to service_role;

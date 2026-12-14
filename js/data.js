@@ -35,6 +35,13 @@ function mapEventRow(row) {
     featured: row.featured,
     organizerId: row.organizer_id,
     dateISO: row.date_iso || payload.dateISO || '',
+    eventDate: row.event_date || payload.eventDate || row.date_iso || payload.dateISO || '',
+    campaignType: row.campaign_type === 'event' && payload.type === 'run'
+      ? 'hackathon'
+      : row.campaign_type || payload.campaignType || 'event',
+    applicationDeadline: row.application_deadline || payload.applicationDeadline || null,
+    passMode: row.pass_mode || payload.passMode || 'qr_entry',
+    ctaLabel: row.cta_label || payload.ctaLabel || 'Apply Now',
     applicantCount: Number(row.applicant_count) || 0,
     createdAt: row.created_at || payload.createdAt,
   };
@@ -159,7 +166,12 @@ async function saveEvent(eventObj) {
     status: record.status,
     featured: Boolean(record.featured),
     organizer_id: record.organizerId,
-    date_iso: record.dateISO || null,
+    date_iso: record.dateISO || record.eventDate || null,
+    event_date: record.eventDate || record.dateISO || null,
+    campaign_type: record.campaignType || 'event',
+    application_deadline: record.applicationDeadline || null,
+    pass_mode: record.passMode || 'qr_entry',
+    cta_label: record.ctaLabel || 'Apply Now',
     applicant_count: record.applicantCount,
     payload: record,
   }).select('id').single();
@@ -318,6 +330,7 @@ async function saveApplication(appObj) {
         squadMode: appObj.squadMode,
         squadCode: appObj.squadCode,
       },
+      answers: appObj.answers || {},
       eligibilityChecks: appObj.eligibilityChecks || {},
     });
     const saved = result.application;
@@ -569,7 +582,7 @@ function saveUserVerified(tgId, verifiedMap) {
 async function initializePublicData() {
   const { data, error } = await requireSupabase()
     .from('events')
-    .select('id,status,featured,organizer_id,date_iso,applicant_count,payload,created_at')
+    .select('id,status,featured,organizer_id,date_iso,event_date,campaign_type,application_deadline,pass_mode,cta_label,applicant_count,payload,created_at')
     .eq('status', 'OPEN')
     .order('featured', { ascending: false })
     .order('date_iso', { ascending: true });
@@ -642,6 +655,11 @@ async function migrateLegacyLocalData(client, auth) {
       featured: Boolean(event.featured),
       organizer_id: event.organizerId || auth.id,
       date_iso: event.dateISO || null,
+      event_date: event.eventDate || event.dateISO || null,
+      campaign_type: event.campaignType || (event.type === 'run' ? 'hackathon' : 'event'),
+      application_deadline: event.applicationDeadline || null,
+      pass_mode: event.passMode || (event.campaignType === 'recruitment' ? 'digital_badge' : 'qr_entry'),
+      cta_label: event.ctaLabel || 'Apply Now',
       applicant_count: 0,
       payload: event,
     });
@@ -707,7 +725,7 @@ async function initializeAdminData(auth) {
   await migrateLegacyLocalData(client, auth);
   let eventQuery = client
     .from('events')
-    .select('id,status,featured,organizer_id,date_iso,applicant_count,payload,created_at')
+    .select('id,status,featured,organizer_id,date_iso,event_date,campaign_type,application_deadline,pass_mode,cta_label,applicant_count,payload,created_at')
     .order('created_at', { ascending: false });
   let applicationQuery = client
     .from('applications')

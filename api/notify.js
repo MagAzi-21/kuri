@@ -99,9 +99,35 @@ module.exports = async function handler(req, res) {
     const payload = application.payload && typeof application.payload === "object"
       ? application.payload
       : {};
+    const event = await getSupabaseRow(
+      projectUrl,
+      serviceKey,
+      "events",
+      { id: `eq.${application.event_id}` },
+      "id,campaign_type,pass_mode,payload",
+    );
+    const eventPayload = event?.payload && typeof event.payload === "object"
+      ? event.payload
+      : {};
+    const passMode = event?.pass_mode || payload.passMode || "qr_entry";
+    const campaignType = event?.campaign_type || payload.campaignType || "event";
     const eventTitle = typeof payload.eventTitle === "string" && payload.eventTitle.trim()
       ? payload.eventTitle.trim()
       : "your event";
+    const isRecruitment = campaignType === "recruitment";
+    const title = typeof eventPayload.title === "string" && eventPayload.title.trim()
+      ? eventPayload.title.trim()
+      : eventTitle;
+    const message = passMode === "status_only"
+      ? `Your application for ${title} has been approved. Open Kuri to view your updated application status.`
+      : passMode === "digital_badge"
+        ? `Your application for ${title} has been approved. Your official acceptance credential is now available.\nCredential ID: ${application.pass_code}`
+        : `Your application for ${title} has been approved. Your QR entry pass is now unlocked.\nPass code: ${application.pass_code}`;
+    const buttonText = passMode === "status_only"
+      ? "View Application Status"
+      : passMode === "digital_badge" || isRecruitment
+        ? "View Acceptance Credential"
+        : "View My QR Pass";
     const telegramResponse = await fetch(
       `https://api.telegram.org/bot${botToken}/sendMessage`,
       {
@@ -109,11 +135,11 @@ module.exports = async function handler(req, res) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           chat_id: application.tg_id,
-          text: `Your application for ${eventTitle} has been approved. Your entry pass is now unlocked.\nPass code: ${application.pass_code}`,
+          text: message,
           reply_markup: {
             inline_keyboard: [[{
-              text: "View My QR Pass",
-              web_app: { url: `${APP_URL}/app.html` },
+              text: buttonText,
+              web_app: { url: `${APP_URL}/app.html?startapp=mypass` },
             }]],
           },
         }),

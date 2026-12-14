@@ -202,9 +202,60 @@ function slugifyId(title) {
   return `${base || 'kuri-event'}-${Date.now().toString(36).slice(-4)}`;
 }
 
+function getCampaignLabel(campaignType) {
+  return ({
+    event: 'EVENT',
+    recruitment: 'CORE TEAM RECRUITMENT',
+    hackathon: 'HACKATHON',
+    workshop: 'WORKSHOP',
+    custom: 'CUSTOM APPLICATION',
+  })[campaignType] || 'EVENT';
+}
+
+function getApplicationAnswerEntries(application) {
+  const event = getEvents().find((item) => item.id === application.eventId);
+  const questions = Array.isArray(event?.customQuestions) ? event.customQuestions : [];
+  const answers = application.answers && typeof application.answers === 'object'
+    ? application.answers
+    : {};
+  return questions
+    .filter((question) => Object.prototype.hasOwnProperty.call(answers, question.id))
+    .map((question) => ({ question, value: answers[question.id] }));
+}
+
+function renderApplicantAnswers(application) {
+  const entries = getApplicationAnswerEntries(application);
+  if (!entries.length) return '';
+  return `
+    <details class="kuri-surface border rounded-xl p-3">
+      <summary class="cursor-pointer text-xs font-bold kuri-text-primary">Submitted Form Answers (${entries.length})</summary>
+      <div class="mt-3 space-y-3">
+        ${entries.map(({ question, value }) => {
+          const values = Array.isArray(value) ? value : [value];
+          const content = values.filter((item) => item !== null && item !== '').map((item) => {
+            const text = String(item);
+            if (/^https?:\/\//i.test(text)) {
+              return `<a href="${escapeHtml(text)}" target="_blank" rel="noopener noreferrer" class="text-[#D20000] dark:text-[#E10600] underline break-all">${escapeHtml(text)}</a>`;
+            }
+            if (question.type === 'multi_select') {
+              return `<span class="inline-flex px-2 py-1 rounded-full bg-[#D20000]/10 text-[#D20000] dark:text-[#E10600] text-[10px] font-semibold">${escapeHtml(text)}</span>`;
+            }
+            return `<span class="text-xs kuri-text-primary whitespace-pre-wrap break-words">${escapeHtml(text)}</span>`;
+          }).join(question.type === 'multi_select' ? ' ' : '');
+          return `<div><div class="text-[10px] font-semibold kuri-text-secondary mb-1">${escapeHtml(question.label)}</div><div class="flex flex-wrap gap-1.5">${content || '<span class="text-xs text-zinc-500">No answer</span>'}</div></div>`;
+        }).join('')}
+      </div>
+    </details>
+  `;
+}
+
 function getOpenEvents() {
   return getEvents()
-    .filter((e) => e.status === 'OPEN')
+    .filter((event) => {
+      if (event.status !== 'OPEN' || !event.applicationDeadline) return event.status === 'OPEN';
+      const deadline = new Date(event.applicationDeadline).getTime();
+      return Number.isNaN(deadline) || deadline > Date.now();
+    })
     .sort((a, b) => {
       const featDiff = (b.featured ? 1 : 0) - (a.featured ? 1 : 0);
       if (featDiff !== 0) return featDiff;
@@ -347,15 +398,17 @@ function renderLandingEvents() {
       <div class="absolute -right-8 -top-8 w-36 h-36 bg-[#D20000]/10 dark:bg-[#C80000]/15 rounded-full blur-2xl pointer-events-none"></div>
       <div class="grid md:grid-cols-2 gap-6 items-center relative z-10">
         <div class="space-y-3">
-          <span class="inline-flex items-center px-2.5 py-1 rounded-full bg-[#D20000] text-white text-[10px] font-mono font-bold uppercase tracking-wider">
-            Next Upcoming Event
-          </span>
+          <div class="flex flex-wrap gap-2">
+            <span class="inline-flex items-center px-2.5 py-1 rounded-full bg-[#D20000] text-white text-[10px] font-mono font-bold uppercase tracking-wider">Next Opportunity</span>
+            <span class="inline-flex items-center px-2.5 py-1 rounded-full kuri-card border text-[10px] font-mono font-bold uppercase tracking-wider kuri-text-secondary">${getCampaignLabel(nearest.campaignType)}</span>
+          </div>
           ${nearest.posterUrl ? `<img src="${escapeHtml(nearest.posterUrl)}" alt="${escapeHtml(nearest.title)} poster" loading="lazy" class="w-full h-auto rounded-xl object-contain border border-zinc-200 dark:border-zinc-800" />` : ''}
           <h3 class="text-xl sm:text-2xl font-extrabold tracking-tight kuri-text-primary">${escapeHtml(nearest.title)}</h3>
           <div class="text-xs sm:text-sm kuri-text-secondary leading-relaxed min-w-0">${renderEventOverview(nearest.overview)}</div>
           <div class="flex flex-wrap gap-4 text-xs kuri-text-secondary pt-1">
-            <span class="inline-flex items-center gap-1.5"><i data-lucide="calendar" class="w-3.5 h-3.5 text-[#D20000]"></i> ${escapeHtml(nearest.dateDisplay)}</span>
-            <span class="inline-flex items-center gap-1.5"><i data-lucide="map-pin" class="w-3.5 h-3.5 text-zinc-500"></i> ${escapeHtml(nearest.venue)}</span>
+            ${nearest.dateDisplay && nearest.dateDisplay !== 'TBA' ? `<span class="inline-flex items-center gap-1.5"><i data-lucide="calendar" class="w-3.5 h-3.5 text-[#D20000]"></i> ${escapeHtml(nearest.dateDisplay)}</span>` : ''}
+            ${nearest.applicationDeadline ? `<span class="inline-flex items-center gap-1.5"><i data-lucide="clock" class="w-3.5 h-3.5 text-[#D20000]"></i> Apply by ${escapeHtml(new Date(nearest.applicationDeadline).toLocaleDateString())}</span>` : ''}
+            ${nearest.venue ? `<span class="inline-flex items-center gap-1.5"><i data-lucide="map-pin" class="w-3.5 h-3.5 text-zinc-500"></i> ${escapeHtml(nearest.venue)}</span>` : ''}
           </div>
         </div>
 
@@ -383,7 +436,7 @@ function renderLandingEvents() {
             </div>
           </div>
           <a href="app.html?startapp=event_${encodeURIComponent(nearest.id)}" class="w-full py-3 rounded-xl bg-[#D20000] hover:bg-[#B91C1C] dark:hover:bg-[#E10600] text-white text-xs font-bold flex items-center justify-center gap-2 transition shadow-md shadow-red-950/30">
-            <span>Apply in Mini App</span>
+            <span>${escapeHtml(nearest.ctaLabel || 'Apply Now')}</span>
             <i data-lucide="arrow-right" class="w-4 h-4"></i>
           </a>
         </div>
@@ -403,12 +456,14 @@ function renderLandingEvents() {
                   <span class="max-w-full shrink-0 px-2.5 py-0.5 rounded-md text-[10px] font-mono font-bold uppercase tracking-wider bg-[#D20000]/10 dark:bg-[#C80000]/20 text-[#D20000] dark:text-[#E10600] border border-[#D20000]/30">
                     ${escapeHtml(ev.category)}
                   </span>
+                  <span class="px-2 py-0.5 rounded-md kuri-surface border text-[9px] font-mono font-bold uppercase tracking-wider kuri-text-secondary">${getCampaignLabel(ev.campaignType)}</span>
                   <span class="min-w-0 flex-1 break-words text-right text-[11px] font-mono kuri-text-secondary">${escapeHtml(ev.city || '')}</span>
                 </div>
                 <h3 class="min-w-0 break-words text-base font-extrabold tracking-tight kuri-text-primary leading-snug">${escapeHtml(ev.title)}</h3>
                 <div class="space-y-1.5 min-w-0 text-xs kuri-text-secondary">
-                  <div class="flex min-w-0 items-start gap-2"><i data-lucide="calendar-days" class="w-3.5 h-3.5 text-[#D20000] shrink-0 mt-0.5"></i><span class="min-w-0 break-words">${escapeHtml(ev.dateDisplay)}</span></div>
-                  <div class="flex min-w-0 items-start gap-2"><i data-lucide="map-pin" class="w-3.5 h-3.5 text-zinc-500 shrink-0 mt-0.5"></i><span class="min-w-0 break-words">${escapeHtml(ev.venue)}</span></div>
+                  ${ev.dateDisplay && ev.dateDisplay !== 'TBA' ? `<div class="flex min-w-0 items-start gap-2"><i data-lucide="calendar-days" class="w-3.5 h-3.5 text-[#D20000] shrink-0 mt-0.5"></i><span class="min-w-0 break-words">${escapeHtml(ev.dateDisplay)}</span></div>` : ''}
+                  ${ev.applicationDeadline ? `<div class="flex min-w-0 items-start gap-2"><i data-lucide="clock" class="w-3.5 h-3.5 text-[#D20000] shrink-0 mt-0.5"></i><span class="min-w-0 break-words">Deadline ${escapeHtml(new Date(ev.applicationDeadline).toLocaleDateString())}</span></div>` : ''}
+                  ${ev.venue ? `<div class="flex min-w-0 items-start gap-2"><i data-lucide="map-pin" class="w-3.5 h-3.5 text-zinc-500 shrink-0 mt-0.5"></i><span class="min-w-0 break-words">${escapeHtml(ev.venue)}</span></div>` : ''}
                 </div>
               </div>
 
@@ -423,7 +478,7 @@ function renderLandingEvents() {
                   </div>
                 </div>
                 <a href="app.html?startapp=event_${encodeURIComponent(ev.id)}" class="w-full min-w-0 py-2.5 rounded-xl kuri-surface hover:bg-[#D20000] hover:text-white border kuri-text-primary text-xs font-bold flex items-center justify-center gap-1.5 transition">
-                  <span class="min-w-0 break-words text-center">Apply in Mini App</span>
+                  <span class="min-w-0 break-words text-center">${escapeHtml(ev.ctaLabel || 'Apply Now')}</span>
                   <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
                 </a>
               </div>
@@ -509,9 +564,10 @@ function renderMiniAppEventsView() {
       <div class="relative min-w-0 rounded-2xl kuri-surface border border-[#D20000]/40 p-4 overflow-hidden shadow-md">
         <div class="absolute -right-8 -top-8 w-36 h-36 bg-[#D20000]/10 dark:bg-[#C80000]/15 rounded-full blur-2xl pointer-events-none"></div>
         <div class="flex items-center justify-between gap-2 mb-3">
-          <span class="inline-flex items-center px-2.5 py-1 rounded-full bg-[#D20000] text-white text-[10px] font-bold uppercase tracking-wider">
-            Featured Event
-          </span>
+          <div class="flex flex-wrap gap-1.5">
+            <span class="inline-flex items-center px-2.5 py-1 rounded-full bg-[#D20000] text-white text-[10px] font-bold uppercase tracking-wider">Featured</span>
+            <span class="inline-flex items-center px-2.5 py-1 rounded-full kuri-card border text-[10px] font-mono font-bold uppercase tracking-wider kuri-text-secondary">${getCampaignLabel(featured.campaignType)}</span>
+          </div>
           <span class="text-[11px] font-mono kuri-text-secondary">${escapeHtml(featured.city || 'Ethiopia')}</span>
         </div>
 
@@ -519,7 +575,7 @@ function renderMiniAppEventsView() {
         <h1 class="min-w-0 break-words text-lg font-extrabold kuri-text-primary tracking-tight leading-snug mb-1.5">${escapeHtml(featured.title)}</h1>
         <div class="min-w-0 mb-3.5">${renderEventOverview(featured.overview)}</div>
 
-        <div class="kuri-card border rounded-xl p-2.5 mb-3.5">
+        ${featured.dateDisplay && featured.dateDisplay !== 'TBA' ? `<div class="kuri-card border rounded-xl p-2.5 mb-3.5">
           <div class="flex items-center justify-between text-[10px] kuri-text-secondary uppercase tracking-wider font-semibold mb-1.5 px-1">
             <span>Starts In</span>
             <span class="font-mono text-[#D20000] dark:text-[#E10600]">EAT (UTC+3)</span>
@@ -542,10 +598,10 @@ function renderMiniAppEventsView() {
               <div class="text-[9px] text-zinc-500">SEC</div>
             </div>
           </div>
-        </div>
+        </div>` : ''}
 
         <button onclick="openEventDetail('${escapeHtml(featured.id)}')" class="w-full py-3 px-4 rounded-xl bg-[#D20000] hover:bg-[#B91C1C] dark:hover:bg-[#E10600] text-white font-bold text-xs tracking-wide flex items-center justify-center gap-2 transition active:scale-[0.98] shadow-md shadow-red-950/30">
-          <span>Check Eligibility &amp; Apply</span>
+          <span>${escapeHtml(featured.ctaLabel || 'Apply Now')}</span>
           <i data-lucide="arrow-right" class="w-4 h-4"></i>
         </button>
       </div>
@@ -587,6 +643,7 @@ function renderMiniAppEventsView() {
                       ? 'bg-[#D20000]/10 dark:bg-[#C80000]/20 text-[#D20000] dark:text-[#E10600] border border-[#D20000]/30'
                       : 'kuri-surface border kuri-text-secondary'
                   }">${escapeHtml(ev.category)}</span>
+                  <span class="px-2 py-0.5 rounded-md kuri-surface border text-[9px] font-mono font-bold uppercase tracking-wider kuri-text-secondary">${getCampaignLabel(ev.campaignType)}</span>
                   ${
                     alreadyApplied
                       ? `<span class="inline-flex items-center gap-1 text-[10px] font-mono font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800/60 px-2 py-0.5 rounded-full"><i data-lucide="check-circle-2" class="w-3 h-3"></i> APPLIED</span>`
@@ -595,8 +652,9 @@ function renderMiniAppEventsView() {
                 </div>
                 <h3 class="min-w-0 break-words text-[15px] font-bold kuri-text-primary leading-snug mb-2">${escapeHtml(ev.title)}</h3>
                 <div class="space-y-1.5 min-w-0 text-xs kuri-text-secondary mb-3">
-                  <div class="flex min-w-0 items-start gap-2"><i data-lucide="calendar-days" class="w-3.5 h-3.5 text-[#D20000] shrink-0 mt-0.5"></i><span class="min-w-0 break-words">${escapeHtml(ev.dateDisplay)}</span></div>
-                  <div class="flex min-w-0 items-start gap-2"><i data-lucide="map-pin" class="w-3.5 h-3.5 text-zinc-500 shrink-0 mt-0.5"></i><span class="min-w-0 break-words">${escapeHtml(ev.venue)}</span></div>
+                  ${ev.dateDisplay && ev.dateDisplay !== 'TBA' ? `<div class="flex min-w-0 items-start gap-2"><i data-lucide="calendar-days" class="w-3.5 h-3.5 text-[#D20000] shrink-0 mt-0.5"></i><span class="min-w-0 break-words">${escapeHtml(ev.dateDisplay)}</span></div>` : ''}
+                  ${ev.applicationDeadline ? `<div class="flex min-w-0 items-start gap-2"><i data-lucide="clock" class="w-3.5 h-3.5 text-[#D20000] shrink-0 mt-0.5"></i><span class="min-w-0 break-words">Deadline ${escapeHtml(new Date(ev.applicationDeadline).toLocaleDateString())}</span></div>` : ''}
+                  ${ev.venue ? `<div class="flex min-w-0 items-start gap-2"><i data-lucide="map-pin" class="w-3.5 h-3.5 text-zinc-500 shrink-0 mt-0.5"></i><span class="min-w-0 break-words">${escapeHtml(ev.venue)}</span></div>` : ''}
                 </div>
                 <div class="min-w-0 pt-2.5 border-t border-zinc-200 dark:border-zinc-800/80">
                   <div class="flex min-w-0 items-start justify-between gap-2 text-[11px] mb-1.5">
@@ -675,6 +733,35 @@ function renderMiniAppRunsView() {
   `;
 }
 
+function renderApplicationCustomFields(event) {
+  const questions = Array.isArray(event.customQuestions) ? event.customQuestions : [];
+  return questions.map((question) => {
+    const id = escapeHtml(question.id);
+    const label = escapeHtml(question.label || 'Application question');
+    const name = `customAnswer_${id}`;
+    const requiredLabel = question.required ? '<span class="text-[#D20000]">*</span>' : '';
+    const inputClass = 'mt-1 w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none';
+    let control = '';
+    if (question.type === 'long_text') {
+      control = `<textarea name="${name}" maxlength="5000" rows="4" ${question.required ? 'required' : ''} class="${inputClass} resize-y"></textarea>`;
+    } else if (question.type === 'number') {
+      control = `<input name="${name}" type="number" step="1" ${question.required ? 'required' : ''} class="${inputClass}" />`;
+    } else if (question.type === 'select') {
+      control = `<select name="${name}" ${question.required ? 'required' : ''} class="${inputClass}"><option value="">Choose an option</option>${(question.options || []).map((option) => `<option value="${escapeHtml(option)}">${escapeHtml(option)}</option>`).join('')}</select>`;
+    } else if (question.type === 'multi_select') {
+      control = `<div class="mt-2 flex flex-wrap gap-2">${(question.options || []).map((option, index) => `
+        <label class="inline-flex items-center gap-2 rounded-full kuri-card border px-3 py-2 text-xs kuri-text-primary cursor-pointer">
+          <input type="checkbox" name="${name}" value="${escapeHtml(option)}" class="accent-[#D20000]" />
+          <span>${escapeHtml(option)}</span>
+        </label>
+      `).join('')}</div>`;
+    } else {
+      control = `<input name="${name}" type="text" maxlength="500" ${question.required ? 'required' : ''} class="${inputClass}" />`;
+    }
+    return `<div><label class="block text-[11px] font-semibold kuri-text-secondary">${label} ${requiredLabel}</label>${control}</div>`;
+  }).join('');
+}
+
 function renderMiniAppEventDetailView(eventId) {
   const ev = getEvents().find((e) => e.id === eventId);
   if (!ev) {
@@ -695,6 +782,13 @@ function renderMiniAppEventDetailView(eventId) {
   const count = getEventApplicantCount(ev.id);
   const cap = Number(ev.capacity) || 100;
   const roles = ['Frontend', 'Backend / Cloud', 'AI / ML', 'UI/UX', 'Product'];
+  const campaignLabel = {
+    event: 'EVENT',
+    recruitment: 'CORE TEAM RECRUITMENT',
+    hackathon: 'HACKATHON',
+    workshop: 'WORKSHOP',
+    custom: 'CUSTOM APPLICATION',
+  }[ev.campaignType || 'event'] || 'EVENT';
 
   return `
     <div class="space-y-4 fade-in">
@@ -706,14 +800,16 @@ function renderMiniAppEventDetailView(eventId) {
       <div class="kuri-card min-w-0 overflow-hidden border rounded-2xl p-4 space-y-3">
         <div class="flex min-w-0 flex-wrap items-start justify-between gap-2">
           <span class="px-2.5 py-0.5 rounded-md bg-[#D20000]/10 dark:bg-[#C80000]/20 border border-[#D20000]/30 text-[#D20000] dark:text-[#E10600] text-[10px] font-bold uppercase tracking-wider">${escapeHtml(ev.category)}</span>
+          <span class="px-2.5 py-0.5 rounded-md kuri-surface border text-[10px] font-mono font-bold uppercase tracking-wider kuri-text-secondary">${campaignLabel}</span>
           <span class="text-[11px] font-mono kuri-text-secondary">${count}/${cap} Registered</span>
         </div>
         ${ev.posterUrl ? `<img src="${escapeHtml(ev.posterUrl)}" alt="${escapeHtml(ev.title)} poster" loading="lazy" class="w-full h-auto rounded-xl object-contain border border-zinc-200 dark:border-zinc-800" />` : ''}
         <h1 class="min-w-0 break-words text-lg font-extrabold kuri-text-primary leading-snug">${escapeHtml(ev.title)}</h1>
         <div class="min-w-0 text-xs kuri-text-secondary leading-relaxed">${renderEventOverview(ev.overview)}</div>
         <div class="min-w-0 pt-2 border-t border-zinc-200 dark:border-zinc-800 space-y-2 text-xs">
-          <div class="flex min-w-0 items-start gap-2.5 kuri-text-secondary"><i data-lucide="calendar" class="w-4 h-4 text-[#D20000] shrink-0 mt-0.5"></i><span class="min-w-0 break-words">${escapeHtml(ev.dateDisplay)}</span></div>
-          <div class="flex min-w-0 items-start gap-2.5 kuri-text-secondary"><i data-lucide="map-pin" class="w-4 h-4 text-[#D20000] shrink-0 mt-0.5"></i><span class="min-w-0 break-words">${escapeHtml(ev.venue)}</span></div>
+          ${ev.dateDisplay && ev.dateDisplay !== 'TBA' ? `<div class="flex min-w-0 items-start gap-2.5 kuri-text-secondary"><i data-lucide="calendar" class="w-4 h-4 text-[#D20000] shrink-0 mt-0.5"></i><span class="min-w-0 break-words">${escapeHtml(ev.dateDisplay)}</span></div>` : ''}
+          ${ev.applicationDeadline ? `<div class="flex min-w-0 items-start gap-2.5 kuri-text-secondary"><i data-lucide="clock" class="w-4 h-4 text-[#D20000] shrink-0 mt-0.5"></i><span class="min-w-0 break-words">Apply by ${escapeHtml(new Date(ev.applicationDeadline).toLocaleString())}</span></div>` : ''}
+          ${ev.venue ? `<div class="flex min-w-0 items-start gap-2.5 kuri-text-secondary"><i data-lucide="map-pin" class="w-4 h-4 text-[#D20000] shrink-0 mt-0.5"></i><span class="min-w-0 break-words">${escapeHtml(ev.venue)}</span></div>` : ''}
           <div class="flex min-w-0 items-start gap-2.5 kuri-text-secondary"><i data-lucide="award" class="w-4 h-4 text-[#D20000] shrink-0 mt-0.5"></i><span class="min-w-0 break-words">${escapeHtml(ev.prizeOrPerk || 'Verified Pass')}</span></div>
         </div>
       </div>
@@ -830,7 +926,7 @@ function renderMiniAppEventDetailView(eventId) {
             <div class="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 pb-3">
               <div class="flex items-center gap-2">
                 <i data-lucide="file-text" class="w-4 h-4 text-[#D20000]"></i>
-                <h2 class="text-xs font-extrabold uppercase tracking-wider kuri-text-primary">Step 2 • Builder Application</h2>
+                <h2 class="text-xs font-extrabold uppercase tracking-wider kuri-text-primary">${escapeHtml(campaignLabel)} APPLICATION</h2>
               </div>
               <span class="text-[10px] font-mono kuri-text-secondary">TG ID ${escapeHtml(appState.profile.tgId)}</span>
             </div>
@@ -869,6 +965,7 @@ function renderMiniAppEventDetailView(eventId) {
                 <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">GitHub or Portfolio URL</label>
                 <input type="url" id="appGithub" required value="${escapeHtml(appState.profile.github)}" placeholder="e.g. https://github.com/username" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-xs font-mono outline-none" />
               </div>
+              ${renderApplicationCustomFields(ev)}
               ${
                 ev.type === 'run'
                   ? `
@@ -906,7 +1003,7 @@ function renderMiniAppEventDetailView(eventId) {
 
             <button type="submit" class="w-full py-3.5 rounded-xl bg-[#D20000] hover:bg-[#B91C1C] dark:hover:bg-[#E10600] disabled:opacity-60 disabled:cursor-not-allowed text-white font-extrabold text-xs tracking-wider uppercase flex items-center justify-center gap-2 transition active:scale-[0.98] shadow-lg shadow-red-950/30">
               <i data-lucide="check-circle" class="w-4 h-4"></i>
-              <span>Submit Application</span>
+              <span>${escapeHtml(ev.ctaLabel || 'Apply Now')}</span>
             </button>
           </form>
         `
@@ -978,7 +1075,13 @@ function renderMiniAppPassesView() {
               <h2 class="text-sm font-bold kuri-text-primary">Application Under Review</h2>
               <p class="text-sm font-semibold kuri-text-primary mt-1">${escapeHtml(pass.eventTitle)}</p>
               <p class="text-[11px] kuri-text-secondary mt-1">Submitted ${escapeHtml(submittedLabel)}</p>
-              <p class="text-xs kuri-text-secondary mt-2">Your QR entry pass will unlock once the organizer approves your application.</p>
+              <p class="text-xs kuri-text-secondary mt-2">${
+                pass.passMode === 'digital_badge'
+                  ? 'Your official acceptance credential will unlock after organizer approval.'
+                  : pass.passMode === 'status_only'
+                    ? 'Your application status will update after organizer review.'
+                    : 'Your QR entry pass will unlock once the organizer approves your application.'
+              }</p>
             </div>
           </div>
         </section>
@@ -997,6 +1100,44 @@ function renderMiniAppPassesView() {
         </section>
       `;
           }
+      const passCampaign = getEvents().find((event) => event.id === pass.eventId);
+      const passMode = pass.passMode || passCampaign?.passMode || 'qr_entry';
+      if (passMode === 'digital_badge') {
+        const answers = getApplicationAnswerEntries(pass);
+        const track = answers.find(({ question }) => /track|role/i.test(question.label || ''))?.value;
+        const trackLabel = (Array.isArray(track) ? track.join(', ') : track) || pass.role;
+        return `
+        <section class="kuri-card border border-emerald-300 dark:border-emerald-800 rounded-2xl overflow-hidden" aria-label="Official acceptance credential">
+      <div class="h-1.5 bg-emerald-600"></div>
+      <div class="p-5 space-y-4">
+        <div class="flex items-start justify-between gap-3">
+          <div>
+            <div class="text-[10px] font-mono uppercase tracking-wider kuri-text-secondary">Kuri Creatives &amp; Events</div>
+            <h2 class="mt-1 text-base font-extrabold kuri-text-primary">Official Acceptance Credential</h2>
+          </div>
+          <span class="px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 text-[10px] font-mono font-bold">VERIFIED</span>
+        </div>
+        <div class="kuri-surface border rounded-xl p-4 space-y-2">
+          <div><div class="text-[10px] uppercase text-zinc-500">Campaign</div><div class="text-sm font-bold kuri-text-primary">${escapeHtml(pass.eventTitle)}</div></div>
+          <div><div class="text-[10px] uppercase text-zinc-500">Accepted Applicant</div><div class="text-sm font-semibold kuri-text-primary">${escapeHtml(pass.attendeeName)}</div></div>
+          ${trackLabel ? `<div><div class="text-[10px] uppercase text-zinc-500">Approved Track / Role</div><div class="text-sm font-semibold kuri-text-primary">${escapeHtml(trackLabel)}</div></div>` : ''}
+          <div><div class="text-[10px] uppercase text-zinc-500">Credential ID</div><div class="font-mono text-sm font-bold text-[#D20000] dark:text-[#E10600]">${escapeHtml(pass.passCode)}</div></div>
+        </div>
+      </div>
+        </section>
+      `;
+      }
+      if (passMode === 'status_only') {
+        return `
+        <section class="kuri-card border border-emerald-300 dark:border-emerald-800 rounded-2xl p-5 space-y-3" aria-label="Application approved">
+      <div class="flex items-center gap-3">
+        <i data-lucide="badge-check" class="w-6 h-6 text-emerald-600 dark:text-emerald-400"></i>
+        <div><h2 class="text-sm font-bold kuri-text-primary">Application Approved</h2><p class="text-xs kuri-text-secondary">${escapeHtml(pass.eventTitle)}</p></div>
+      </div>
+      <p class="text-xs kuri-text-secondary">Your application has been approved. This campaign uses status confirmation only; no QR pass is required.</p>
+        </section>
+      `;
+      }
           return `
         <div class="kuri-card border rounded-3xl overflow-hidden shadow-md dark:shadow-xl">
           <div class="h-2 bg-gradient-to-r from-[#D20000] via-[#E10600] to-[#8a0000]"></div>
@@ -1420,6 +1561,7 @@ function updatePitchCounter() {
 
 async function submitApplication(e, eventId) {
   e.preventDefault();
+  const form = e.currentTarget;
   const ev = getEvents().find((item) => item.id === eventId);
   if (!ev) return;
   if (appState.submittingApplications.has(eventId)) return;
@@ -1441,6 +1583,26 @@ async function submitApplication(e, eventId) {
   const org = document.getElementById('appOrg').value.trim();
   const github = document.getElementById('appGithub').value.trim();
   const pitch = (document.getElementById('appPitch')?.value || '').trim();
+  const formData = new FormData(form);
+  const answers = {};
+  for (const question of Array.isArray(ev.customQuestions) ? ev.customQuestions : []) {
+    const name = `customAnswer_${question.id}`;
+    let value;
+    if (question.type === 'multi_select') {
+      value = formData.getAll(name);
+    } else if (question.type === 'number') {
+      const rawValue = formData.get(name);
+      value = rawValue === null || rawValue === '' ? null : Number(rawValue);
+    } else {
+      value = String(formData.get(name) || '').trim();
+    }
+    if (question.required && (value === '' || value === null || (Array.isArray(value) && value.length === 0))) {
+      showToast(`Please answer: ${question.label}`);
+      Array.from(form.elements).find((element) => element.name === name)?.focus();
+      return;
+    }
+    answers[question.id] = value;
+  }
 
   let squadCode = null;
   if (ev.type === 'run') {
@@ -1467,6 +1629,9 @@ async function submitApplication(e, eventId) {
     organizerName: ev.organizerName || ev.organizer || 'Kuri Creatives & Events',
     eventId: ev.id,
     eventTitle: ev.title,
+    campaignType: ev.campaignType || 'event',
+    passMode: ev.passMode || 'qr_entry',
+    ctaLabel: ev.ctaLabel || 'Apply Now',
     dateDisplay: ev.dateDisplay,
     venue: ev.venue,
     attendeeName: fullName,
@@ -1483,6 +1648,7 @@ async function submitApplication(e, eventId) {
     checkedInAt: null,
     createdAt: new Date().toISOString(),
     eligibilityChecks: { ...appState.eligibilityChecks },
+    answers,
   };
 
   const submitButton = e.currentTarget?.querySelector('button[type="submit"]');
@@ -1572,6 +1738,7 @@ const adminState = {
   eventPosterPreviewUrl: null,
   customCommunities: [],
   customQuestions: [...DEFAULT_CUSTOM_QUESTIONS],
+  customFormQuestions: [],
   filterOrganizerId: 'ALL',
   filterEventId: 'ALL',
   filterStatus: 'ALL',
@@ -1703,6 +1870,7 @@ function renderAdminEventsTab(visibleEvents, isSuperAdmin) {
     ? getEvents().find((event) => event.id === adminState.editingEventId)
     : null;
   const editingEligibility = Array.isArray(editingEvent?.eligibility) ? editingEvent.eligibility : [];
+  const campaignType = editingEvent?.campaignType || 'event';
   const selectedPresetCommunityIds = new Set(
     editingEligibility.filter((rule) => rule.type === 'channel').map((rule) => rule.id)
   );
@@ -1725,6 +1893,17 @@ function renderAdminEventsTab(visibleEvents, isSuperAdmin) {
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           <div class="sm:col-span-2">
+            <label for="evCampaignType" class="block text-[11px] font-semibold kuri-text-secondary mb-1">Campaign Type</label>
+            <select id="evCampaignType" onchange="handleCampaignTypeChange(this.value)" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none">
+              <option value="event" ${campaignType === 'event' ? 'selected' : ''}>Event</option>
+              <option value="recruitment" ${campaignType === 'recruitment' ? 'selected' : ''}>Core Team / Recruitment</option>
+              <option value="hackathon" ${campaignType === 'hackathon' ? 'selected' : ''}>Hackathon / Cohort</option>
+              <option value="workshop" ${campaignType === 'workshop' ? 'selected' : ''}>Workshop</option>
+              <option value="custom" ${campaignType === 'custom' ? 'selected' : ''}>Custom Application</option>
+            </select>
+          </div>
+
+          <div class="sm:col-span-2">
             <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Event Title</label>
             <input id="evTitle" type="text" required value="${escapeHtml(editingEvent?.title || '')}" placeholder="e.g. Cloud &amp; AI Builders Workshop" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none" />
           </div>
@@ -1746,9 +1925,14 @@ function renderAdminEventsTab(visibleEvents, isSuperAdmin) {
             </select>
           </div>
 
-          <div>
+          <div id="eventDateField">
             <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Date &amp; Time</label>
-            <input id="evDateTime" type="datetime-local" required value="${escapeHtml(formatDateTimeLocal(editingEvent?.dateISO))}" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs font-mono outline-none" />
+            <input id="evDateTime" type="datetime-local" value="${escapeHtml(formatDateTimeLocal(editingEvent?.eventDate || editingEvent?.dateISO))}" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs font-mono outline-none" />
+          </div>
+
+          <div id="applicationDeadlineField">
+            <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Application Deadline</label>
+            <input id="evDeadline" type="datetime-local" value="${escapeHtml(formatDateTimeLocal(editingEvent?.applicationDeadline))}" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs font-mono outline-none" />
           </div>
 
           <div>
@@ -1756,32 +1940,60 @@ function renderAdminEventsTab(visibleEvents, isSuperAdmin) {
             <input id="evCapacity" type="number" min="1" value="${escapeHtml(editingEvent?.capacity ?? 150)}" required class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs font-mono outline-none" />
           </div>
 
-          <div>
-            <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Venue</label>
-            <input id="evVenue" type="text" required value="${escapeHtml(editingEvent?.venue || '')}" placeholder="e.g. Main Auditorium, Addis Ababa" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none" />
+          <div id="venueField">
+            <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Venue <span class="font-normal">(optional)</span></label>
+            <input id="evVenue" type="text" value="${escapeHtml(editingEvent?.venue || '')}" placeholder="e.g. Main Auditorium, Addis Ababa" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none" />
           </div>
 
-          <div>
+          <div id="cityField">
             <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">City</label>
-            <input id="evCity" type="text" required value="${escapeHtml(editingEvent?.city || '')}" placeholder="e.g. Addis Ababa" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none" />
+            <input id="evCity" type="text" value="${escapeHtml(editingEvent?.city || '')}" placeholder="e.g. Addis Ababa" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none" />
           </div>
 
-          <div>
+          <div id="perksField">
             <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Perks / Prize Pool</label>
-            <input id="evPerks" type="text" required value="${escapeHtml(editingEvent?.prizeOrPerk || '')}" placeholder="e.g. Cloud Credits + Certificates" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none" />
+            <input id="evPerks" type="text" value="${escapeHtml(editingEvent?.prizeOrPerk || '')}" placeholder="e.g. Cloud Credits + Certificates" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none" />
           </div>
 
           <div>
             <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Approval Mode</label>
             <select id="evApprovalMode" aria-label="Approval Mode" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none">
-              <option value="auto" ${!editingEvent || editingEvent.approvalMode !== 'manual' ? 'selected' : ''}>Auto-Confirm Pass</option>
-              <option value="manual" ${editingEvent?.approvalMode === 'manual' ? 'selected' : ''}>Manual Organizer Review</option>
+              <option value="manual" selected>Manual Organizer Review (required)</option>
             </select>
+          </div>
+
+          <div>
+            <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Approved Pass / Credential</label>
+            <select id="evPassMode" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none">
+              <option value="qr_entry" ${(editingEvent?.passMode || (campaignType === 'recruitment' ? 'digital_badge' : 'qr_entry')) === 'qr_entry' ? 'selected' : ''}>QR Entry Pass</option>
+              <option value="digital_badge" ${(editingEvent?.passMode || (campaignType === 'recruitment' ? 'digital_badge' : 'qr_entry')) === 'digital_badge' ? 'selected' : ''}>Digital Acceptance Badge</option>
+              <option value="status_only" ${(editingEvent?.passMode || (campaignType === 'recruitment' ? 'digital_badge' : 'qr_entry')) === 'status_only' ? 'selected' : ''}>Status Confirmation Only</option>
+            </select>
+          </div>
+
+          <div>
+            <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Application Button Label</label>
+            <input id="evCtaLabel" type="text" maxlength="40" value="${escapeHtml(editingEvent?.ctaLabel || (campaignType === 'recruitment' ? 'Apply for Core Team' : 'Apply Now'))}" placeholder="Apply Now" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none" />
           </div>
 
           <div class="sm:col-span-2">
             <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Overview</label>
-            <textarea id="evOverview" rows="3" required placeholder="Describe the session, agenda, and who should apply..." class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none resize-none">${escapeHtml(editingEvent?.overview || '')}</textarea>
+            <textarea id="evOverview" rows="3" placeholder="Describe the opportunity and who should apply..." class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none resize-none">${escapeHtml(editingEvent?.overview || '')}</textarea>
+          </div>
+
+          <div class="sm:col-span-2 kuri-card border rounded-2xl p-4 space-y-3">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h3 class="text-xs font-bold uppercase tracking-wider kuri-text-primary">Application Form Builder</h3>
+                <p class="text-[11px] kuri-text-secondary mt-1">Add custom questions to collect structured applicant responses.</p>
+              </div>
+              <button type="button" onclick="addFormQuestion()" class="min-h-[40px] px-3 rounded-xl bg-[#D20000] text-white text-xs font-bold">+ Add Question</button>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" onclick="applyFormPreset('core_team')" class="px-3 py-2 rounded-lg kuri-surface border text-[11px] font-semibold kuri-text-primary">AWS / Tech Club Core Team Preset</button>
+              <button type="button" onclick="applyFormPreset('hackathon')" class="px-3 py-2 rounded-lg kuri-surface border text-[11px] font-semibold kuri-text-primary">Hackathon Squad Preset</button>
+            </div>
+            <div id="customFormQuestions" class="space-y-3">${renderCustomFormQuestions()}</div>
           </div>
 
           <div class="sm:col-span-2 space-y-2">
@@ -1926,10 +2138,11 @@ function renderAdminEventsTab(visibleEvents, isSuperAdmin) {
                               : 'kuri-surface kuri-text-secondary border'
                           }">${escapeHtml(ev.status)}</span>
                           <span class="text-[10px] font-mono kuri-text-secondary">${escapeHtml(ev.category)}</span>
+                          <span class="px-2 py-0.5 rounded-md kuri-surface border text-[9px] font-mono font-bold uppercase tracking-wider kuri-text-secondary">${getCampaignLabel(ev.campaignType)}</span>
                           ${isFeatured ? `<span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-[#D20000]/15 text-[#D20000] dark:text-[#E10600] border border-[#D20000]/30">FEATURED</span>` : ''}
                         </div>
                         <h3 class="text-sm font-bold kuri-text-primary break-words">${escapeHtml(ev.title)}</h3>
-                        <div class="text-[11px] kuri-text-secondary mt-0.5">${escapeHtml(ev.dateDisplay)} • ${escapeHtml(ev.city || '')}</div>
+                        <div class="text-[11px] kuri-text-secondary mt-0.5">${escapeHtml(ev.dateDisplay || 'TBA')}${ev.city ? ` • ${escapeHtml(ev.city)}` : ''}</div>
                         ${isSuperAdmin ? `<div class="text-[10px] font-mono kuri-text-secondary mt-1">Hosted by: <span class="kuri-text-primary font-semibold">${escapeHtml(ev.organizerName || ev.organizer || 'Kuri Platform HQ')}</span></div>` : ''}
                       </div>
                       <div class="text-right shrink-0">
@@ -2054,6 +2267,7 @@ function renderAdminApplicantsTab(visibleEvents, visibleApps, isSuperAdmin) {
                 ${app.pitch ? `<div class="pt-1 italic">"${escapeHtml(app.pitch)}"</div>` : ''}
               </div>
 
+              ${renderApplicantAnswers(app)}
               ${app.status === 'PENDING' ? `
                 <div class="grid grid-cols-2 gap-2">
                   <button type="button" onclick="handleUpdateAppStatus('${escapeHtml(app.passId)}', 'APPROVED')" class="py-2.5 min-h-[44px] rounded-xl bg-emerald-50 dark:bg-emerald-600/20 hover:bg-emerald-100 dark:hover:bg-emerald-600/30 border border-emerald-200 dark:border-emerald-700/50 text-emerald-700 dark:text-emerald-300 text-xs font-bold transition active:scale-95">Approve</button>
@@ -2102,6 +2316,7 @@ function renderAdminApplicantsTab(visibleEvents, visibleApps, isSuperAdmin) {
                     <span class="px-2.5 py-1 rounded-full text-[10px] font-mono font-bold inline-block ${statusBadgeClass(app.status)}">${escapeHtml(app.status)}</span>
                   </td>
                   <td class="py-3.5 px-4 align-top text-right whitespace-nowrap">
+                    ${renderApplicantAnswers(app)}
                     <div class="inline-flex items-center gap-1.5">
                       ${app.status === 'PENDING' ? `
                         <button type="button" onclick="handleUpdateAppStatus('${escapeHtml(app.passId)}', 'APPROVED')" class="px-3 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-600/20 hover:bg-emerald-100 dark:hover:bg-emerald-600/30 border border-emerald-200 dark:border-emerald-700/50 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold transition">Approve</button>
@@ -2656,6 +2871,9 @@ function renderAdminApp() {
 
   enhanceAdminSelects(root);
   if (window.lucide) window.lucide.createIcons();
+  if (adminState.activeTab === 'events') {
+    handleCampaignTypeChange(document.getElementById('evCampaignType')?.value || 'event');
+  }
 }
 
 function setAdminAuthMode(mode) {
@@ -2799,6 +3017,158 @@ function removeCustomQuestion(idx) {
   renderAdminApp();
 }
 
+function renderCustomFormQuestions() {
+  if (!adminState.customFormQuestions.length) {
+    return '<p class="text-xs kuri-text-secondary">No custom questions yet. Use a preset or add a question.</p>';
+  }
+  return adminState.customFormQuestions.map((question, index) => `
+    <article class="kuri-surface border rounded-xl p-3 space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-[10px] font-mono uppercase tracking-wider kuri-text-secondary">Question ${index + 1}</span>
+        <div class="flex gap-1">
+          <button type="button" onclick="moveFormQuestion(${index}, -1)" ${index === 0 ? 'disabled' : ''} aria-label="Move question up" class="px-2 py-1 rounded border text-[10px] disabled:opacity-40">Move Up</button>
+          <button type="button" onclick="moveFormQuestion(${index}, 1)" ${index === adminState.customFormQuestions.length - 1 ? 'disabled' : ''} aria-label="Move question down" class="px-2 py-1 rounded border text-[10px] disabled:opacity-40">Move Down</button>
+          <button type="button" onclick="removeFormQuestion(${index})" aria-label="Delete question" class="px-2 py-1 rounded border border-red-300 text-red-600 text-[10px]">Delete</button>
+        </div>
+      </div>
+      <label class="block text-[11px] font-semibold kuri-text-secondary">
+        Question Label
+        <input type="text" maxlength="160" value="${escapeHtml(question.label)}" oninput="updateFormQuestion(${index}, 'label', this.value)" class="mt-1 w-full kuri-input border rounded-lg px-3 py-2 text-base sm:text-xs" placeholder="What would you like to ask?" />
+      </label>
+      <div class="grid sm:grid-cols-2 gap-2">
+        <label class="block text-[11px] font-semibold kuri-text-secondary">
+          Field Type
+          <select onchange="updateFormQuestion(${index}, 'type', this.value)" class="mt-1 w-full kuri-input border rounded-lg px-3 py-2 text-base sm:text-xs">
+            ${[
+              ['short_text', 'Short Text'],
+              ['long_text', 'Paragraph'],
+              ['select', 'Single Select Dropdown'],
+              ['multi_select', 'Multi-Select Checkboxes'],
+              ['number', 'Number'],
+            ].map(([value, label]) => `<option value="${value}" ${question.type === value ? 'selected' : ''}>${label}</option>`).join('')}
+          </select>
+        </label>
+        <label class="flex items-center gap-2 text-xs kuri-text-primary mt-4">
+          <input type="checkbox" ${question.required ? 'checked' : ''} onchange="updateFormQuestion(${index}, 'required', this.checked)" class="accent-[#D20000] w-4 h-4" />
+          Required
+        </label>
+      </div>
+      ${['select', 'multi_select'].includes(question.type) ? `
+        <label class="block text-[11px] font-semibold kuri-text-secondary">
+          Options <span class="font-normal">(comma-separated)</span>
+          <input type="text" value="${escapeHtml((question.options || []).join(', '))}" oninput="updateFormQuestion(${index}, 'options', this.value)" class="mt-1 w-full kuri-input border rounded-lg px-3 py-2 text-base sm:text-xs" placeholder="Option one, Option two" />
+        </label>
+      ` : ''}
+    </article>
+  `).join('');
+}
+
+function refreshCustomFormQuestions() {
+  const container = document.getElementById('customFormQuestions');
+  if (!container) return;
+  container.innerHTML = renderCustomFormQuestions();
+}
+
+function updateFormQuestion(index, property, value) {
+  const question = adminState.customFormQuestions[index];
+  if (!question) return;
+  if (property === 'options') {
+    question.options = value.split(',').map((option) => option.trim()).filter(Boolean).slice(0, 30);
+  } else if (property === 'type' && ['short_text', 'long_text', 'select', 'multi_select', 'number'].includes(value)) {
+    question.type = value;
+    refreshCustomFormQuestions();
+  } else if (property === 'required') {
+    question.required = Boolean(value);
+  } else if (property === 'label') {
+    question.label = value.slice(0, 160);
+  }
+}
+
+function addFormQuestion() {
+  adminState.customFormQuestions.push({
+    id: `question_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+    label: '',
+    type: 'short_text',
+    options: [],
+    required: false,
+  });
+  refreshCustomFormQuestions();
+}
+
+function removeFormQuestion(index) {
+  adminState.customFormQuestions.splice(index, 1);
+  refreshCustomFormQuestions();
+}
+
+function moveFormQuestion(index, offset) {
+  const target = index + offset;
+  if (target < 0 || target >= adminState.customFormQuestions.length) return;
+  const [question] = adminState.customFormQuestions.splice(index, 1);
+  adminState.customFormQuestions.splice(target, 0, question);
+  refreshCustomFormQuestions();
+}
+
+function applyFormPreset(preset) {
+  const question = (label, type, options = [], required = true) => ({
+    id: `question_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+    label,
+    type,
+    options,
+    required,
+  });
+  if (preset === 'core_team') {
+    adminState.customFormQuestions = [
+      question('Department & Year', 'short_text'),
+      question('Preferred Track', 'select', ['Cloud & Technical', 'Events & Operations', 'Design & Media', 'Community & Partnerships']),
+      question('GitHub / Portfolio Link', 'short_text', [], false),
+      question('Why do you want to join?', 'long_text'),
+    ];
+    const campaignType = document.getElementById('evCampaignType');
+    if (campaignType) campaignType.value = 'recruitment';
+    handleCampaignTypeChange('recruitment');
+  } else if (preset === 'hackathon') {
+    adminState.customFormQuestions = [
+      question('Team Name', 'short_text'),
+      question('Team Size', 'number'),
+      question('Primary Tech Stack', 'multi_select', ['Web', 'Mobile', 'AI / ML', 'Cloud', 'IoT', 'Other']),
+      question('Project Idea Summary', 'long_text'),
+    ];
+    const campaignType = document.getElementById('evCampaignType');
+    if (campaignType) campaignType.value = 'hackathon';
+    handleCampaignTypeChange('hackathon');
+  }
+  refreshCustomFormQuestions();
+}
+
+function handleCampaignTypeChange(campaignType) {
+  const hasEventDate = ['event', 'hackathon', 'workshop'].includes(campaignType);
+  const hasDeadline = ['recruitment', 'hackathon', 'custom'].includes(campaignType);
+  document.getElementById('eventDateField')?.classList.toggle('hidden', !hasEventDate);
+  document.getElementById('applicationDeadlineField')?.classList.toggle('hidden', !hasDeadline);
+  document.getElementById('cityField')?.classList.toggle('hidden', !hasEventDate);
+  document.getElementById('perksField')?.classList.toggle('hidden', !hasEventDate);
+  const eventDate = document.getElementById('evDateTime');
+  const deadline = document.getElementById('evDeadline');
+  const venue = document.getElementById('evVenue');
+  if (eventDate) eventDate.required = hasEventDate;
+  if (deadline) deadline.required = ['recruitment', 'hackathon'].includes(campaignType);
+  if (venue) venue.required = campaignType === 'event';
+  const eventType = document.getElementById('evType');
+  if (eventType) eventType.value = campaignType === 'hackathon' ? 'run' : 'event';
+  const passMode = document.getElementById('evPassMode');
+  if (passMode && !adminState.editingEventId) {
+    passMode.value = campaignType === 'recruitment' ? 'digital_badge' : 'qr_entry';
+  }
+  const cta = document.getElementById('evCtaLabel');
+  if (cta && !adminState.editingEventId) {
+    cta.value = campaignType === 'recruitment'
+      ? 'Apply for Core Team'
+      : campaignType === 'custom'
+        ? 'Submit Application'
+        : 'Apply Now';
+  }
+}
+
 function releaseEventPosterPreview() {
   if (adminState.eventPosterPreviewUrl?.startsWith('blob:')) {
     URL.revokeObjectURL(adminState.eventPosterPreviewUrl);
@@ -2812,6 +3182,7 @@ function resetEventEditor() {
   adminState.editingEventId = null;
   adminState.customCommunities = [];
   adminState.customQuestions = [...DEFAULT_CUSTOM_QUESTIONS];
+  adminState.customFormQuestions = [];
 }
 
 function editEvent(eventId) {
@@ -2839,6 +3210,15 @@ function editEvent(eventId) {
   adminState.customQuestions = eligibility
     .filter((rule) => rule.type === 'toggle' && rule.label)
     .map((rule) => rule.label);
+  adminState.customFormQuestions = Array.isArray(event.customQuestions)
+    ? event.customQuestions.map((question) => ({
+      id: question.id,
+      label: question.label || '',
+      type: question.type || 'short_text',
+      options: Array.isArray(question.options) ? question.options : [],
+      required: Boolean(question.required),
+    }))
+    : [];
   renderAdminApp();
   document.getElementById('evTitle')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
@@ -2931,13 +3311,40 @@ async function handlePublishEvent(e) {
   const title = document.getElementById('evTitle').value.trim();
   const category = document.getElementById('evCategory').value;
   const type = document.getElementById('evType').value;
+  const campaignType = document.getElementById('evCampaignType').value;
   const dateISO = document.getElementById('evDateTime').value;
+  const applicationDeadline = document.getElementById('evDeadline').value;
   const capacity = Number(document.getElementById('evCapacity').value) || 100;
   const venue = document.getElementById('evVenue').value.trim();
   const city = document.getElementById('evCity').value.trim();
   const prizeOrPerk = document.getElementById('evPerks').value.trim();
   const approvalMode = document.getElementById('evApprovalMode').value;
   const overview = document.getElementById('evOverview').value.trim();
+  const passMode = document.getElementById('evPassMode').value;
+  const ctaLabel = document.getElementById('evCtaLabel').value.trim() || 'Apply Now';
+  const customQuestions = adminState.customFormQuestions.map((question) => ({
+    ...question,
+    label: question.label.trim(),
+    options: ['select', 'multi_select'].includes(question.type)
+      ? question.options.map((option) => option.trim()).filter(Boolean)
+      : [],
+  }));
+  if (customQuestions.some((question) => !question.label)) {
+    showToast('Add a label to every custom question before publishing.', 'adminToast', 'adminToastText');
+    if (submitButton) {
+      submitButton.disabled = false;
+      if (originalButtonHtml !== undefined) submitButton.innerHTML = originalButtonHtml;
+    }
+    return;
+  }
+  if (customQuestions.some((question) => ['select', 'multi_select'].includes(question.type) && !question.options.length)) {
+    showToast('Add at least one option to every select question.', 'adminToast', 'adminToastText');
+    if (submitButton) {
+      submitButton.disabled = false;
+      if (originalButtonHtml !== undefined) submitButton.innerHTML = originalButtonHtml;
+    }
+    return;
+  }
 
   const selectedPresets = Array.from(document.querySelectorAll('input[name="presetCommunity"]:checked'))
     .map((cb) => PRESET_COMMUNITIES.find((p) => p.id === cb.value))
@@ -2979,7 +3386,13 @@ async function handlePublishEvent(e) {
       category,
       type,
       dateISO,
-      dateDisplay: formatDateDisplay(dateISO),
+      eventDate: dateISO ? new Date(dateISO).toISOString() : null,
+      applicationDeadline: applicationDeadline ? new Date(applicationDeadline).toISOString() : null,
+      campaignType,
+      passMode,
+      ctaLabel: ctaLabel.slice(0, 40),
+      customQuestions,
+      dateDisplay: dateISO ? formatDateDisplay(dateISO) : 'TBA',
       venue,
       city,
       organizer: editingEvent?.organizer || adminState.auth.orgName || adminState.auth.name || 'Kuri Creatives & Events',
@@ -3223,6 +3636,17 @@ async function processAdminCheckIn(rawInput) {
     return;
   }
 
+  if ((app.passMode || 'qr_entry') !== 'qr_entry') {
+    hapticNotification('error');
+    adminState.lastScanResult = {
+      ok: false,
+      title: 'Not an Entry Pass',
+      message: 'This campaign uses an acceptance credential or status confirmation, not a QR entry pass.',
+    };
+    renderAdminApp();
+    return;
+  }
+
   if (!app.passCode || app.status !== 'APPROVED') {
     hapticNotification('error');
     const alreadyCheckedIn = app.status === 'CHECKED_IN';
@@ -3419,6 +3843,12 @@ Object.assign(window, {
   removeCustomCommunity,
   addCustomQuestion,
   removeCustomQuestion,
+  handleCampaignTypeChange,
+  addFormQuestion,
+  applyFormPreset,
+  updateFormQuestion,
+  moveFormQuestion,
+  removeFormQuestion,
   handlePublishEvent,
   handleToggleEventStatus,
   handleToggleEventFeatured,

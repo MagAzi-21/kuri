@@ -156,6 +156,86 @@ function getOpenEvents() {
  * 1. PUBLIC LANDING PAGE CONTROLLER (index.html)
  * ========================================================================== */
 
+function initLandingScrollEffects() {
+  const landing = document.getElementById('top');
+  if (!landing || window.matchMedia('(prefers-reduced-motion: reduce)').matches || !('IntersectionObserver' in window)) {
+    return;
+  }
+
+  const revealSelectors = [
+    '#top > section:first-child > .relative.z-10',
+    '#events > div, #events > #landingEventsRoot',
+    '#about > .relative.z-10 > div',
+    '#ecosystem > div > .text-center, #ecosystem > div > .grid',
+    '#programs > div > div.flex, #programs > div > .grid',
+    '#capabilities > div > div > div',
+    '#infrastructure > div > div > div',
+    '#impact > .relative.z-10 > div:not(.glass-card), #impact > .relative.z-10 > .glass-card > div > div',
+    '#founder > div > div > div',
+    'footer > .relative.z-10 > .glass-card > div, footer > .relative.z-10 > .grid, footer > .relative.z-10 > .flex',
+  ];
+  const revealTargets = new Set();
+
+  revealSelectors.forEach((selector) => {
+    document.querySelectorAll(selector).forEach((element, index) => {
+      element.classList.add('scroll-reveal');
+      element.style.setProperty('--scroll-reveal-delay', `${Math.min(index * 70, 210)}ms`);
+      revealTargets.add(element);
+    });
+  });
+
+  const revealObserver = new IntersectionObserver(
+    (entries, observer) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('is-visible');
+          observer.unobserve(entry.target);
+        }
+      });
+    },
+    { threshold: 0.12, rootMargin: '0px 0px -40px 0px' }
+  );
+
+  document.documentElement.classList.add('has-scroll-motion');
+  revealTargets.forEach((element) => revealObserver.observe(element));
+
+  const parallaxTargets = [
+    { element: landing.querySelector('.hero-visual-img'), speed: 0.07, maxShift: 36, scale: 1.12 },
+    {
+      element: landing.querySelector('#infrastructure img[alt="Kuri Creatives and Events visual"]'),
+      speed: 0.06,
+      maxShift: 24,
+      scale: 1.1,
+    },
+  ].filter((target) => target.element);
+
+  parallaxTargets.forEach(({ element, scale }) => {
+    element.classList.add('scroll-parallax');
+    element.style.setProperty('--scroll-parallax-scale', scale);
+  });
+
+  let parallaxFramePending = false;
+  const updateParallax = () => {
+    const viewportCenter = window.innerHeight / 2;
+    parallaxTargets.forEach(({ element, speed, maxShift }) => {
+      const bounds = element.parentElement.getBoundingClientRect();
+      const distanceFromCenter = viewportCenter - bounds.top - bounds.height / 2;
+      const shift = Math.max(-maxShift, Math.min(maxShift, distanceFromCenter * speed));
+      element.style.setProperty('--scroll-parallax-y', `${shift.toFixed(2)}px`);
+    });
+    parallaxFramePending = false;
+  };
+  const scheduleParallaxUpdate = () => {
+    if (parallaxFramePending) return;
+    parallaxFramePending = true;
+    window.requestAnimationFrame(updateParallax);
+  };
+
+  window.addEventListener('scroll', scheduleParallaxUpdate, { passive: true });
+  window.addEventListener('resize', scheduleParallaxUpdate);
+  scheduleParallaxUpdate();
+}
+
 function renderLandingEvents() {
   const root = document.getElementById('landingEventsRoot');
   if (!root) return;
@@ -2682,6 +2762,7 @@ function bootstrap() {
   if (document.getElementById('landingEventsRoot')) {
     if (window.lucide) window.lucide.createIcons();
     renderLandingEvents();
+    initLandingScrollEffects();
   }
 
   if (document.getElementById('mainViewport')) {

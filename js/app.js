@@ -65,6 +65,53 @@ function escapeHtml(value) {
     .replaceAll("'", '&#39;');
 }
 
+function renderEventOverview(value) {
+  const text = String(value ?? '').replace(/\r\n?/g, '\n').trim();
+  if (!text) return '';
+
+  const headingPattern = /(^|\s)(About|Overview|Agenda|Who Should Apply|Who Can Apply|Eligibility|Requirements|What You(?:'|’)ll Learn):\s*/gi;
+  const headings = Array.from(text.matchAll(headingPattern));
+  const paragraph = (content) =>
+    `<p class="whitespace-pre-line break-words">${escapeHtml(content)}</p>`;
+
+  if (!headings.length) return paragraph(text);
+
+  const sections = [];
+  const introduction = text.slice(0, headings[0].index).trim();
+  if (introduction) sections.push(paragraph(introduction));
+
+  headings.forEach((match, index) => {
+    const bodyStart = match.index + match[0].length;
+    const nextStart = headings[index + 1]?.index ?? text.length;
+    const body = text.slice(bodyStart, nextStart).trim();
+    const heading = match[2];
+    if (!body) return;
+
+    if (heading.toLowerCase() === 'agenda') {
+      const items = body
+        .split(/\n|\s+-\s+/)
+        .map((item) => item.replace(/^\s*[-•]\s*/, '').trim())
+        .filter(Boolean);
+      sections.push(`
+        <section class="space-y-1.5">
+          <h3 class="font-bold text-[11px] uppercase tracking-wide kuri-text-primary">Agenda</h3>
+          <ul class="list-disc pl-5 space-y-1">${items.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul>
+        </section>
+      `);
+      return;
+    }
+
+    sections.push(`
+      <section class="space-y-1">
+        <h3 class="font-bold text-[11px] uppercase tracking-wide kuri-text-primary">${escapeHtml(heading)}</h3>
+        ${paragraph(body)}
+      </section>
+    `);
+  });
+
+  return `<div class="space-y-3 min-w-0 text-xs kuri-text-secondary leading-relaxed">${sections.join('')}</div>`;
+}
+
 function resolveInitialTheme() {
   try {
     const saved = localStorage.getItem(THEME_STORAGE_KEY);
@@ -303,9 +350,9 @@ function renderLandingEvents() {
           <span class="inline-flex items-center px-2.5 py-1 rounded-full bg-[#D20000] text-white text-[10px] font-mono font-bold uppercase tracking-wider">
             Next Upcoming Event
           </span>
-          ${nearest.posterUrl ? `<img src="${escapeHtml(nearest.posterUrl)}" alt="${escapeHtml(nearest.title)} poster" loading="lazy" class="w-full aspect-[16/9] rounded-xl object-cover border border-zinc-200 dark:border-zinc-800" />` : ''}
+          ${nearest.posterUrl ? `<img src="${escapeHtml(nearest.posterUrl)}" alt="${escapeHtml(nearest.title)} poster" loading="lazy" class="w-full h-auto rounded-xl object-contain border border-zinc-200 dark:border-zinc-800" />` : ''}
           <h3 class="text-xl sm:text-2xl font-extrabold tracking-tight kuri-text-primary">${escapeHtml(nearest.title)}</h3>
-          <p class="text-xs sm:text-sm kuri-text-secondary leading-relaxed">${escapeHtml(nearest.overview)}</p>
+          <div class="text-xs sm:text-sm kuri-text-secondary leading-relaxed min-w-0">${renderEventOverview(nearest.overview)}</div>
           <div class="flex flex-wrap gap-4 text-xs kuri-text-secondary pt-1">
             <span class="inline-flex items-center gap-1.5"><i data-lucide="calendar" class="w-3.5 h-3.5 text-[#D20000]"></i> ${escapeHtml(nearest.dateDisplay)}</span>
             <span class="inline-flex items-center gap-1.5"><i data-lucide="map-pin" class="w-3.5 h-3.5 text-zinc-500"></i> ${escapeHtml(nearest.venue)}</span>
@@ -343,40 +390,40 @@ function renderLandingEvents() {
       </div>
     </div>
 
-    <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+    <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 min-w-0">
       ${openEvents
         .map((ev) => {
           const count = getEventApplicantCount(ev.id);
           const cap = Number(ev.capacity) || 100;
           const pct = Math.min(100, Math.round((count / cap) * 100));
           return `
-            <div class="glass-card rounded-2xl p-5 flex flex-col justify-between space-y-4">
-              <div class="space-y-3">
-                <div class="flex items-center justify-between gap-2">
-                  <span class="px-2.5 py-0.5 rounded-md text-[10px] font-mono font-bold uppercase tracking-wider bg-[#D20000]/10 dark:bg-[#C80000]/20 text-[#D20000] dark:text-[#E10600] border border-[#D20000]/30">
+            <div class="glass-card rounded-2xl p-5 flex min-w-0 w-full flex-col justify-between space-y-4 overflow-hidden">
+              <div class="space-y-3 min-w-0">
+                <div class="flex min-w-0 flex-wrap items-start justify-between gap-2">
+                  <span class="max-w-full shrink-0 px-2.5 py-0.5 rounded-md text-[10px] font-mono font-bold uppercase tracking-wider bg-[#D20000]/10 dark:bg-[#C80000]/20 text-[#D20000] dark:text-[#E10600] border border-[#D20000]/30">
                     ${escapeHtml(ev.category)}
                   </span>
-                  <span class="text-[11px] font-mono kuri-text-secondary">${escapeHtml(ev.city || '')}</span>
+                  <span class="min-w-0 flex-1 break-words text-right text-[11px] font-mono kuri-text-secondary">${escapeHtml(ev.city || '')}</span>
                 </div>
-                <h3 class="text-base font-extrabold tracking-tight kuri-text-primary leading-snug">${escapeHtml(ev.title)}</h3>
-                <div class="space-y-1.5 text-xs kuri-text-secondary">
-                  <div class="flex items-center gap-2"><i data-lucide="calendar-days" class="w-3.5 h-3.5 text-[#D20000] shrink-0"></i><span>${escapeHtml(ev.dateDisplay)}</span></div>
-                  <div class="flex items-center gap-2"><i data-lucide="map-pin" class="w-3.5 h-3.5 text-zinc-500 shrink-0"></i><span class="truncate">${escapeHtml(ev.venue)}</span></div>
+                <h3 class="min-w-0 break-words text-base font-extrabold tracking-tight kuri-text-primary leading-snug">${escapeHtml(ev.title)}</h3>
+                <div class="space-y-1.5 min-w-0 text-xs kuri-text-secondary">
+                  <div class="flex min-w-0 items-start gap-2"><i data-lucide="calendar-days" class="w-3.5 h-3.5 text-[#D20000] shrink-0 mt-0.5"></i><span class="min-w-0 break-words">${escapeHtml(ev.dateDisplay)}</span></div>
+                  <div class="flex min-w-0 items-start gap-2"><i data-lucide="map-pin" class="w-3.5 h-3.5 text-zinc-500 shrink-0 mt-0.5"></i><span class="min-w-0 break-words">${escapeHtml(ev.venue)}</span></div>
                 </div>
               </div>
 
-              <div class="space-y-3 pt-3 border-t border-zinc-200 dark:border-zinc-800/80">
+              <div class="min-w-0 space-y-3 pt-3 border-t border-zinc-200 dark:border-zinc-800/80">
                 <div>
-                  <div class="flex items-center justify-between text-[11px] mb-1.5">
-                    <span class="kuri-text-secondary truncate">${escapeHtml(ev.prizeOrPerk || 'Verified Pass')}</span>
-                    <span class="font-mono kuri-text-primary">${count}/${cap}</span>
+                  <div class="flex min-w-0 items-start justify-between gap-2 text-[11px] mb-1.5">
+                    <span class="min-w-0 flex-1 break-words kuri-text-secondary">${escapeHtml(ev.prizeOrPerk || 'Verified Pass')}</span>
+                    <span class="shrink-0 font-mono kuri-text-primary">${count}/${cap}</span>
                   </div>
                   <div class="w-full h-1.5 bg-zinc-200 dark:bg-zinc-900 rounded-full overflow-hidden">
                     <div class="h-full bg-[#D20000] rounded-full" style="width: ${pct}%"></div>
                   </div>
                 </div>
-                <a href="app.html?startapp=event_${encodeURIComponent(ev.id)}" class="w-full py-2.5 rounded-xl kuri-surface hover:bg-[#D20000] hover:text-white border kuri-text-primary text-xs font-bold flex items-center justify-center gap-1.5 transition">
-                  <span>Apply in Mini App</span>
+                <a href="app.html?startapp=event_${encodeURIComponent(ev.id)}" class="w-full min-w-0 py-2.5 rounded-xl kuri-surface hover:bg-[#D20000] hover:text-white border kuri-text-primary text-xs font-bold flex items-center justify-center gap-1.5 transition">
+                  <span class="min-w-0 break-words text-center">Apply in Mini App</span>
                   <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
                 </a>
               </div>
@@ -458,7 +505,7 @@ function renderMiniAppEventsView() {
 
   return `
     <div class="space-y-5 fade-in">
-      <div class="relative rounded-2xl kuri-surface border border-[#D20000]/40 p-4 overflow-hidden shadow-md">
+      <div class="relative min-w-0 rounded-2xl kuri-surface border border-[#D20000]/40 p-4 overflow-hidden shadow-md">
         <div class="absolute -right-8 -top-8 w-36 h-36 bg-[#D20000]/10 dark:bg-[#C80000]/15 rounded-full blur-2xl pointer-events-none"></div>
         <div class="flex items-center justify-between gap-2 mb-3">
           <span class="inline-flex items-center px-2.5 py-1 rounded-full bg-[#D20000] text-white text-[10px] font-bold uppercase tracking-wider">
@@ -467,9 +514,9 @@ function renderMiniAppEventsView() {
           <span class="text-[11px] font-mono kuri-text-secondary">${escapeHtml(featured.city || 'Ethiopia')}</span>
         </div>
 
-        ${featured.posterUrl ? `<img src="${escapeHtml(featured.posterUrl)}" alt="${escapeHtml(featured.title)} poster" loading="lazy" class="w-full aspect-[16/9] rounded-xl object-cover border border-zinc-200 dark:border-zinc-800 mb-3" />` : ''}
-        <h1 class="text-lg font-extrabold kuri-text-primary tracking-tight leading-snug mb-1.5">${escapeHtml(featured.title)}</h1>
-        <p class="text-xs kuri-text-secondary leading-relaxed mb-3.5 line-clamp-2">${escapeHtml(featured.overview)}</p>
+        ${featured.posterUrl ? `<img src="${escapeHtml(featured.posterUrl)}" alt="${escapeHtml(featured.title)} poster" loading="lazy" class="w-full h-auto rounded-xl object-contain border border-zinc-200 dark:border-zinc-800 mb-3" />` : ''}
+        <h1 class="min-w-0 break-words text-lg font-extrabold kuri-text-primary tracking-tight leading-snug mb-1.5">${escapeHtml(featured.title)}</h1>
+        <div class="min-w-0 mb-3.5">${renderEventOverview(featured.overview)}</div>
 
         <div class="kuri-card border rounded-xl p-2.5 mb-3.5">
           <div class="flex items-center justify-between text-[10px] kuri-text-secondary uppercase tracking-wider font-semibold mb-1.5 px-1">
@@ -531,9 +578,9 @@ function renderMiniAppEventsView() {
             const pct = Math.min(100, Math.round((count / cap) * 100));
             const alreadyApplied = appState.passes.some((p) => p.eventId === ev.id);
             return `
-              <div onclick="openEventDetail('${escapeHtml(ev.id)}')" class="kuri-card border rounded-2xl p-4 cursor-pointer transition active:scale-[0.99] hover:border-[#D20000]/40">
-                ${ev.posterUrl ? `<img src="${escapeHtml(ev.posterUrl)}" alt="${escapeHtml(ev.title)} poster" loading="lazy" class="w-full aspect-[16/9] rounded-xl object-cover border border-zinc-200 dark:border-zinc-800 mb-3" />` : ''}
-                <div class="flex items-center justify-between gap-2 mb-2">
+              <div onclick="openEventDetail('${escapeHtml(ev.id)}')" class="kuri-card min-w-0 w-full overflow-hidden border rounded-2xl p-4 cursor-pointer transition active:scale-[0.99] hover:border-[#D20000]/40">
+                ${ev.posterUrl ? `<img src="${escapeHtml(ev.posterUrl)}" alt="${escapeHtml(ev.title)} poster" loading="lazy" class="w-full h-auto rounded-xl object-contain border border-zinc-200 dark:border-zinc-800 mb-3" />` : ''}
+                <div class="flex min-w-0 flex-wrap items-start justify-between gap-2 mb-2">
                   <span class="px-2.5 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider ${
                     ev.type === 'run'
                       ? 'bg-[#D20000]/10 dark:bg-[#C80000]/20 text-[#D20000] dark:text-[#E10600] border border-[#D20000]/30'
@@ -542,18 +589,18 @@ function renderMiniAppEventsView() {
                   ${
                     alreadyApplied
                       ? `<span class="inline-flex items-center gap-1 text-[10px] font-mono font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800/60 px-2 py-0.5 rounded-full"><i data-lucide="check-circle-2" class="w-3 h-3"></i> APPLIED</span>`
-                      : `<span class="text-[11px] font-mono kuri-text-secondary">${escapeHtml(ev.city || '')}</span>`
+                      : `<span class="min-w-0 flex-1 break-words text-right text-[11px] font-mono kuri-text-secondary">${escapeHtml(ev.city || '')}</span>`
                   }
                 </div>
-                <h3 class="text-[15px] font-bold kuri-text-primary leading-snug mb-2">${escapeHtml(ev.title)}</h3>
-                <div class="space-y-1.5 text-xs kuri-text-secondary mb-3">
-                  <div class="flex items-center gap-2"><i data-lucide="calendar-days" class="w-3.5 h-3.5 text-[#D20000] shrink-0"></i><span>${escapeHtml(ev.dateDisplay)}</span></div>
-                  <div class="flex items-center gap-2"><i data-lucide="map-pin" class="w-3.5 h-3.5 text-zinc-500 shrink-0"></i><span class="truncate">${escapeHtml(ev.venue)}</span></div>
+                <h3 class="min-w-0 break-words text-[15px] font-bold kuri-text-primary leading-snug mb-2">${escapeHtml(ev.title)}</h3>
+                <div class="space-y-1.5 min-w-0 text-xs kuri-text-secondary mb-3">
+                  <div class="flex min-w-0 items-start gap-2"><i data-lucide="calendar-days" class="w-3.5 h-3.5 text-[#D20000] shrink-0 mt-0.5"></i><span class="min-w-0 break-words">${escapeHtml(ev.dateDisplay)}</span></div>
+                  <div class="flex min-w-0 items-start gap-2"><i data-lucide="map-pin" class="w-3.5 h-3.5 text-zinc-500 shrink-0 mt-0.5"></i><span class="min-w-0 break-words">${escapeHtml(ev.venue)}</span></div>
                 </div>
-                <div class="pt-2.5 border-t border-zinc-200 dark:border-zinc-800/80">
-                  <div class="flex items-center justify-between text-[11px] mb-1.5">
-                    <span class="kuri-text-secondary font-medium">${escapeHtml(ev.prizeOrPerk || 'Verified Pass')}</span>
-                    <span class="font-mono kuri-text-primary">${count}/${cap}</span>
+                <div class="min-w-0 pt-2.5 border-t border-zinc-200 dark:border-zinc-800/80">
+                  <div class="flex min-w-0 items-start justify-between gap-2 text-[11px] mb-1.5">
+                    <span class="min-w-0 flex-1 break-words kuri-text-secondary font-medium">${escapeHtml(ev.prizeOrPerk || 'Verified Pass')}</span>
+                    <span class="shrink-0 font-mono kuri-text-primary">${count}/${cap}</span>
                   </div>
                   <div class="w-full h-1.5 bg-zinc-200 dark:bg-zinc-900 rounded-full overflow-hidden">
                     <div class="h-full bg-[#D20000] rounded-full" style="width: ${pct}%"></div>
@@ -589,7 +636,7 @@ function renderMiniAppRunsView() {
         .map(
           (run) => `
         <div class="kuri-card border rounded-2xl p-4 space-y-4">
-          ${run.posterUrl ? `<img src="${escapeHtml(run.posterUrl)}" alt="${escapeHtml(run.title)} poster" loading="lazy" class="w-full aspect-[16/9] rounded-xl object-cover border border-zinc-200 dark:border-zinc-800" />` : ''}
+          ${run.posterUrl ? `<img src="${escapeHtml(run.posterUrl)}" alt="${escapeHtml(run.title)} poster" loading="lazy" class="w-full h-auto rounded-xl object-contain border border-zinc-200 dark:border-zinc-800" />` : ''}
           <div>
             <span class="inline-block px-2 py-0.5 rounded bg-[#D20000]/10 dark:bg-[#C80000]/20 border border-[#D20000]/30 text-[#D20000] dark:text-[#E10600] font-mono text-[10px] font-bold uppercase mb-1.5">HACKATHON / RUN • OPEN</span>
             <h2 class="text-base font-extrabold kuri-text-primary">${escapeHtml(run.title)}</h2>
@@ -651,18 +698,18 @@ function renderMiniAppEventDetailView(eventId) {
         <span>Back to Feed</span>
       </button>
 
-      <div class="kuri-card border rounded-2xl p-4 space-y-3">
-        <div class="flex items-center justify-between gap-2">
+      <div class="kuri-card min-w-0 overflow-hidden border rounded-2xl p-4 space-y-3">
+        <div class="flex min-w-0 flex-wrap items-start justify-between gap-2">
           <span class="px-2.5 py-0.5 rounded-md bg-[#D20000]/10 dark:bg-[#C80000]/20 border border-[#D20000]/30 text-[#D20000] dark:text-[#E10600] text-[10px] font-bold uppercase tracking-wider">${escapeHtml(ev.category)}</span>
           <span class="text-[11px] font-mono kuri-text-secondary">${count}/${cap} Registered</span>
         </div>
-        ${ev.posterUrl ? `<img src="${escapeHtml(ev.posterUrl)}" alt="${escapeHtml(ev.title)} poster" loading="lazy" class="w-full aspect-[16/9] rounded-xl object-cover border border-zinc-200 dark:border-zinc-800" />` : ''}
-        <h1 class="text-lg font-extrabold kuri-text-primary leading-snug">${escapeHtml(ev.title)}</h1>
-        <p class="text-xs kuri-text-secondary leading-relaxed">${escapeHtml(ev.overview)}</p>
-        <div class="pt-2 border-t border-zinc-200 dark:border-zinc-800 space-y-2 text-xs">
-          <div class="flex items-center gap-2.5 kuri-text-secondary"><i data-lucide="calendar" class="w-4 h-4 text-[#D20000] shrink-0"></i><span>${escapeHtml(ev.dateDisplay)}</span></div>
-          <div class="flex items-center gap-2.5 kuri-text-secondary"><i data-lucide="map-pin" class="w-4 h-4 text-[#D20000] shrink-0"></i><span>${escapeHtml(ev.venue)}</span></div>
-          <div class="flex items-center gap-2.5 kuri-text-secondary"><i data-lucide="award" class="w-4 h-4 text-[#D20000] shrink-0"></i><span>${escapeHtml(ev.prizeOrPerk || 'Verified Pass')}</span></div>
+        ${ev.posterUrl ? `<img src="${escapeHtml(ev.posterUrl)}" alt="${escapeHtml(ev.title)} poster" loading="lazy" class="w-full h-auto rounded-xl object-contain border border-zinc-200 dark:border-zinc-800" />` : ''}
+        <h1 class="min-w-0 break-words text-lg font-extrabold kuri-text-primary leading-snug">${escapeHtml(ev.title)}</h1>
+        <div class="min-w-0 text-xs kuri-text-secondary leading-relaxed">${renderEventOverview(ev.overview)}</div>
+        <div class="min-w-0 pt-2 border-t border-zinc-200 dark:border-zinc-800 space-y-2 text-xs">
+          <div class="flex min-w-0 items-start gap-2.5 kuri-text-secondary"><i data-lucide="calendar" class="w-4 h-4 text-[#D20000] shrink-0 mt-0.5"></i><span class="min-w-0 break-words">${escapeHtml(ev.dateDisplay)}</span></div>
+          <div class="flex min-w-0 items-start gap-2.5 kuri-text-secondary"><i data-lucide="map-pin" class="w-4 h-4 text-[#D20000] shrink-0 mt-0.5"></i><span class="min-w-0 break-words">${escapeHtml(ev.venue)}</span></div>
+          <div class="flex min-w-0 items-start gap-2.5 kuri-text-secondary"><i data-lucide="award" class="w-4 h-4 text-[#D20000] shrink-0 mt-0.5"></i><span class="min-w-0 break-words">${escapeHtml(ev.prizeOrPerk || 'Verified Pass')}</span></div>
         </div>
       </div>
 
@@ -1656,8 +1703,8 @@ function renderAdminEventsTab(visibleEvents, isSuperAdmin) {
             <label for="evPoster" class="block text-[11px] font-semibold kuri-text-secondary">Event Poster <span class="font-normal">(optional)</span></label>
             <input id="evPoster" type="file" accept="image/jpeg,image/png,image/webp" onchange="handleEventPosterSelection(event)" class="w-full kuri-input border focus:border-[#D20000] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D20000]/30 rounded-xl px-3 py-2.5 text-base sm:text-xs file:mr-3 file:rounded-lg file:border-0 file:bg-[#D20000]/10 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-[#D20000]" />
             <p class="text-[10px] kuri-text-secondary">JPG, PNG, or WebP. Maximum 5 MB. Choosing a new poster replaces the current one.</p>
-            <div id="eventPosterPreview" class="kuri-card border rounded-xl p-2.5 flex items-center gap-3 ${posterPreviewUrl ? '' : 'hidden'}">
-              <img id="evPosterPreview" src="${escapeHtml(posterPreviewUrl)}" alt="Event poster preview" class="w-20 h-20 rounded-lg object-cover border border-zinc-200 dark:border-zinc-800" />
+            <div id="eventPosterPreview" class="kuri-card border rounded-xl p-2.5 flex flex-col items-start gap-3 ${posterPreviewUrl ? '' : 'hidden'}">
+              <img id="evPosterPreview" src="${escapeHtml(posterPreviewUrl)}" alt="Event poster preview" class="w-full max-w-sm h-auto rounded-lg object-contain border border-zinc-200 dark:border-zinc-800" />
               <span id="eventPosterFileName" class="text-xs kuri-text-secondary break-all">${adminState.eventPosterFile ? escapeHtml(adminState.eventPosterFile.name) : editingEvent?.posterUrl ? 'Current event poster' : ''}</span>
             </div>
           </div>
@@ -1784,7 +1831,7 @@ function renderAdminEventsTab(visibleEvents, isSuperAdmin) {
                   const isFeatured = Boolean(ev.featured);
                   return `
                   <div class="kuri-card border rounded-2xl p-4 space-y-3">
-                    ${ev.posterUrl ? `<img src="${escapeHtml(ev.posterUrl)}" alt="${escapeHtml(ev.title)} poster" loading="lazy" class="w-full aspect-[16/9] rounded-xl object-cover border border-zinc-200 dark:border-zinc-800" />` : ''}
+                    ${ev.posterUrl ? `<img src="${escapeHtml(ev.posterUrl)}" alt="${escapeHtml(ev.title)} poster" loading="lazy" class="w-full h-auto rounded-xl object-contain border border-zinc-200 dark:border-zinc-800" />` : ''}
                     <div class="flex items-start justify-between gap-2">
                       <div class="min-w-0">
                         <div class="flex flex-wrap items-center gap-1.5 mb-1">

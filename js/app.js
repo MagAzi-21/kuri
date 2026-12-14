@@ -1243,7 +1243,7 @@ async function checkCommunityMembership(ruleId) {
       body: JSON.stringify({ chat_id: chatId }),
     });
 
-    const data = await res.json().catch(() => ({}));
+    const data = await res.json();
     if (res.ok && data.verified === true) {
       appState.verifiedChannels[ruleId] = true;
       appState.eligibilityChecks[ruleId] = true;
@@ -1254,9 +1254,9 @@ async function checkCommunityMembership(ruleId) {
       hapticNotification('error');
       showToast(data.error || `Please join ${chatId} first, then re-check`);
     }
-  } catch {
+  } catch (error) {
     hapticNotification('error');
-    showToast('Verification server unreachable. Try again.');
+    showToast(error.message || 'Verification server unreachable. Try again.');
   } finally {
     appState.verifyingChannels[ruleId] = false;
     renderMiniApp();
@@ -1295,7 +1295,7 @@ function updatePitchCounter() {
   }
 }
 
-function submitApplication(e, eventId) {
+async function submitApplication(e, eventId) {
   e.preventDefault();
   const ev = getEvents().find((item) => item.id === eventId);
   if (!ev) return;
@@ -1325,8 +1325,6 @@ function submitApplication(e, eventId) {
     role: appState.selectedRole,
     github,
   };
-  saveUserProfile(appState.profile.tgId, appState.profile);
-
   const passId = 'KCE-2026-' + Math.floor(1000 + Math.random() * 9000);
   const newPass = {
     passId,
@@ -1350,15 +1348,22 @@ function submitApplication(e, eventId) {
     checkedIn: false,
     checkedInAt: null,
     createdAt: new Date().toISOString(),
+    eligibilityChecks: { ...appState.eligibilityChecks },
   };
 
-  saveApplication(newPass);
-  appState.passes = getUserPasses(appState.profile.tgId);
-  syncMiniAppHeader();
-  updatePassBadge();
-  hapticNotification('success');
-  showToast(`Pass ${passId} generated!`);
-  switchTab('passes');
+  try {
+    await saveUserProfile(appState.profile.tgId, appState.profile);
+    const savedApplication = await saveApplication(newPass);
+    appState.passes = getUserPasses(appState.profile.tgId);
+    syncMiniAppHeader();
+    updatePassBadge();
+    hapticNotification('success');
+    showToast(`Pass ${savedApplication.passId} generated!`);
+    switchTab('passes');
+  } catch (error) {
+    hapticNotification('error');
+    showToast(error.message || 'Could not submit the application. Try again.');
+  }
 }
 
 function copyPassId(passId) {
@@ -1386,16 +1391,21 @@ function sharePassInvite(title) {
   showToast(`Opened Telegram share sheet for "${title}"`);
 }
 
-function saveBuilderProfile(e) {
+async function saveBuilderProfile(e) {
   e.preventDefault();
   appState.profile.fullName = document.getElementById('profName').value.trim();
   appState.profile.organization = document.getElementById('profOrg').value.trim();
   appState.profile.github = document.getElementById('profGithub').value.trim();
-  saveUserProfile(appState.profile.tgId, appState.profile);
-  syncMiniAppHeader();
-  hapticNotification('success');
-  showToast('Builder profile saved');
-  renderMiniApp();
+  try {
+    await saveUserProfile(appState.profile.tgId, appState.profile);
+    syncMiniAppHeader();
+    hapticNotification('success');
+    showToast('Builder profile saved');
+    renderMiniApp();
+  } catch (error) {
+    hapticNotification('error');
+    showToast(error.message || 'Could not save your profile.');
+  }
 }
 
 /* ============================================================================
@@ -1469,12 +1479,16 @@ function renderAdminSignInGate() {
               <input id="applyOrgName" type="text" required placeholder="e.g. University Developer Club" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3.5 py-2.5 text-base sm:text-xs outline-none" />
             </div>
             <div>
-              <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Telegram User ID (Numeric)</label>
-              <input id="applyOrgTgId" type="text" inputmode="numeric" required placeholder="e.g. 123456789" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3.5 py-2.5 text-base sm:text-xs font-mono outline-none" />
+              <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Email</label>
+              <input id="applyOrgEmail" type="email" autocomplete="email" required placeholder="name@example.com" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3.5 py-2.5 text-base sm:text-xs outline-none" />
             </div>
             <div>
-              <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Create Organizer Passcode</label>
-              <input id="applyOrgPasscode" type="password" minlength="6" required placeholder="Min 6 characters" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3.5 py-2.5 text-base sm:text-xs font-mono outline-none" />
+              <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Password</label>
+              <input id="applyOrgPassword" type="password" autocomplete="new-password" minlength="8" required placeholder="At least 8 characters" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3.5 py-2.5 text-base sm:text-xs outline-none" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Telegram User ID (Numeric)</label>
+              <input id="applyOrgTgId" type="text" inputmode="numeric" required placeholder="e.g. 123456789" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3.5 py-2.5 text-base sm:text-xs font-mono outline-none" />
             </div>
             <div id="adminAuthError" class="hidden text-xs text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900/60 rounded-xl px-3 py-2"></div>
             <button type="submit" class="w-full py-3.5 min-h-[44px] rounded-xl bg-[#D20000] hover:bg-[#B91C1C] dark:hover:bg-[#E10600] text-white text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-2 transition active:scale-[0.98] shadow-md shadow-red-950/30">
@@ -1486,13 +1500,13 @@ function renderAdminSignInGate() {
             : `
           <form onsubmit="handleAdminLogin(event)" class="space-y-4">
             <div>
-              <label class="block text-[11px] font-semibold kuri-text-secondary mb-1.5">Name, Organization, or Telegram ID</label>
-              <input id="adminIdentifier" type="text" required placeholder="e.g. Tech Community Lead" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3.5 py-2.5 text-base sm:text-xs outline-none" />
+              <label class="block text-[11px] font-semibold kuri-text-secondary mb-1.5">Email</label>
+              <input id="adminEmail" type="email" autocomplete="username" required placeholder="name@example.com" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3.5 py-2.5 text-base sm:text-xs outline-none" />
             </div>
 
             <div>
-              <label class="block text-[11px] font-semibold kuri-text-secondary mb-1.5">Passcode</label>
-              <input id="adminPasscode" type="password" required placeholder="Enter organizer or super admin passcode" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3.5 py-2.5 text-base sm:text-xs font-mono outline-none" />
+              <label class="block text-[11px] font-semibold kuri-text-secondary mb-1.5">Password</label>
+              <input id="adminPassword" type="password" autocomplete="current-password" required placeholder="Enter your password" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3.5 py-2.5 text-base sm:text-xs outline-none" />
             </div>
 
             <div id="adminAuthError" class="hidden text-xs text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900/60 rounded-xl px-3 py-2"></div>
@@ -2417,60 +2431,86 @@ function setAdminAuthMode(mode) {
   renderAdminApp();
 }
 
-function handleOrganizerApply(e) {
+async function handleOrganizerApply(e) {
   e.preventDefault();
   const name = document.getElementById('applyOrgFullName')?.value;
   const orgName = document.getElementById('applyOrgName')?.value;
   const tgId = document.getElementById('applyOrgTgId')?.value;
-  const passcode = document.getElementById('applyOrgPasscode')?.value;
+  const email = document.getElementById('applyOrgEmail')?.value;
+  const password = document.getElementById('applyOrgPassword')?.value;
   const errEl = document.getElementById('adminAuthError');
 
-  const res = window.KuriAdminAuth.applyAsOrganizer({ name, orgName, tgId, passcode });
-  if (!res.ok) {
+  try {
+    const res = await window.KuriAdminAuth.applyAsOrganizer({ name, orgName, tgId, email, password });
+    if (!res.ok) throw new Error(res.error);
+
+    hapticNotification('success');
+    adminState.authMode = 'signin';
+    adminState.authSuccessMsg = res.confirmationRequired
+      ? `Application submitted for ${res.organizer.orgName}. Check your email to confirm the account; a Super Admin must approve it before sign-in.`
+      : `Application submitted for ${res.organizer.orgName}. A Super Admin must approve your account before sign-in.`;
+    renderAdminApp();
+  } catch (error) {
     hapticNotification('error');
     if (errEl) {
-      errEl.textContent = res.error;
+      errEl.textContent = error.message || 'Could not submit the organizer application.';
       errEl.classList.remove('hidden');
     }
-    return;
   }
-
-  hapticNotification('success');
-  adminState.authMode = 'signin';
-  adminState.authSuccessMsg = `Application submitted for ${res.organizer.orgName} (PENDING). A Super Admin must approve your account before you can sign in.`;
-  renderAdminApp();
 }
 
-function handleAdminLogin(e) {
+async function handleAdminLogin(e) {
   e.preventDefault();
-  const id = document.getElementById('adminIdentifier')?.value;
-  const code = document.getElementById('adminPasscode')?.value;
-  const res = window.KuriAdminAuth.signInOrganizer(id, code);
+  const email = document.getElementById('adminEmail')?.value;
+  const password = document.getElementById('adminPassword')?.value;
   const errEl = document.getElementById('adminAuthError');
+  let signedInUser = null;
 
-  if (!res.ok) {
+  try {
+    const res = await window.KuriAdminAuth.signInOrganizer(email, password);
+    if (!res.ok) throw new Error(res.error);
+    signedInUser = res.user;
+    await window.KuriNewData.initializeAdminData(res.user);
+
+    hapticNotification('success');
+    adminState.auth = res.user;
+    adminState.authSuccessMsg = null;
+    adminState.filterOrganizerId = 'ALL';
+    adminState.filterEventId = 'ALL';
+    adminState.scannerEventId = 'ALL';
+    renderAdminApp();
+    showToast(`Signed in as ${res.user.orgName || res.user.name}`, 'adminToast', 'adminToastText');
+  } catch (error) {
+    if (signedInUser) {
+      try {
+        await window.KuriAdminAuth.signOutOrganizer();
+      } catch (signOutError) {
+        console.error('[Kuri] Could not close an incomplete admin session:', signOutError);
+      }
+    }
     hapticNotification('error');
     if (errEl) {
-      errEl.textContent = res.error;
+      errEl.textContent = error.message || 'Could not sign in.';
       errEl.classList.remove('hidden');
     }
-    return;
   }
-
-  hapticNotification('success');
-  adminState.auth = res.user;
-  adminState.authSuccessMsg = null;
-  adminState.filterOrganizerId = 'ALL';
-  adminState.filterEventId = 'ALL';
-  adminState.scannerEventId = 'ALL';
-  renderAdminApp();
-  showToast(`Signed in as ${res.user.orgName || res.user.name}`, 'adminToast', 'adminToastText');
 }
 
-function handleAdminSignOut() {
-  window.KuriAdminAuth.signOutOrganizer();
+async function handleAdminSignOut() {
+  try {
+    await window.KuriAdminAuth.signOutOrganizer();
+  } catch (error) {
+    showToast(error.message || 'Could not sign out.', 'adminToast', 'adminToastText');
+    return;
+  }
   adminState.auth = { authenticated: false, role: null, id: null, name: null, orgName: null };
   adminState.activeTab = 'events';
+  try {
+    window.KuriNewData.clearAdminCache();
+  } catch (error) {
+    console.error('[Kuri] Could not clear the local admin cache:', error);
+    showToast(error.message || 'Could not clear private cached data.', 'adminToast', 'adminToastText');
+  }
   renderAdminApp();
 }
 
@@ -2514,7 +2554,7 @@ function removeCustomQuestion(idx) {
   renderAdminApp();
 }
 
-function handlePublishEvent(e) {
+async function handlePublishEvent(e) {
   e.preventDefault();
   if (!adminState.auth.authenticated || (adminState.auth.role !== 'SUPER_ADMIN' && adminState.auth.status !== 'APPROVED')) {
     hapticNotification('error');
@@ -2562,53 +2602,69 @@ function handlePublishEvent(e) {
     })),
   ];
 
-  saveEvent({
-    id: slugifyId(title),
-    title,
-    category,
-    type,
-    dateISO,
-    dateDisplay: formatDateDisplay(dateISO),
-    venue,
-    city,
-    organizer: adminState.auth.orgName || adminState.auth.name || 'Kuri Creatives & Events',
-    organizerId: adminState.auth.id || 'super_admin',
-    organizerName: adminState.auth.orgName || adminState.auth.name || 'Kuri Platform HQ',
-    featured: false,
-    capacity,
-    prizeOrPerk,
-    approvalMode,
-    overview,
-    eligibility,
-    status: 'OPEN',
-  });
+  try {
+    await saveEvent({
+      id: slugifyId(title),
+      title,
+      category,
+      type,
+      dateISO,
+      dateDisplay: formatDateDisplay(dateISO),
+      venue,
+      city,
+      organizer: adminState.auth.orgName || adminState.auth.name || 'Kuri Creatives & Events',
+      organizerId: adminState.auth.id,
+      organizerName: adminState.auth.orgName || adminState.auth.name || 'Kuri Platform HQ',
+      featured: false,
+      capacity,
+      prizeOrPerk,
+      approvalMode,
+      overview,
+      eligibility,
+      status: 'OPEN',
+    });
+  } catch (error) {
+    hapticNotification('error');
+    showToast(error.message || 'Could not publish the event.', 'adminToast', 'adminToastText');
+    return;
+  }
 
   hapticNotification('success');
   showToast(`Published "${title}"`, 'adminToast', 'adminToastText');
   renderAdminApp();
 }
 
-function handleToggleEventStatus(eventId) {
-  const updated = toggleEventStatus(eventId);
-  if (updated) {
+async function handleToggleEventStatus(eventId) {
+  try {
+    const updated = await toggleEventStatus(eventId);
+    if (!updated) return;
     showToast(`Event marked ${updated.status}`, 'adminToast', 'adminToastText');
     renderAdminApp();
+  } catch (error) {
+    showToast(error.message || 'Could not update the event.', 'adminToast', 'adminToastText');
   }
 }
 
-function handleToggleEventFeatured(eventId) {
+async function handleToggleEventFeatured(eventId) {
   if (adminState.auth.role !== 'SUPER_ADMIN') return;
-  const updated = toggleEventFeatured(eventId);
-  if (updated) {
+  try {
+    const updated = await toggleEventFeatured(eventId);
+    if (!updated) return;
     showToast(updated.featured ? 'Event featured' : 'Event unfeatured', 'adminToast', 'adminToastText');
     renderAdminApp();
+  } catch (error) {
+    showToast(error.message || 'Could not update featured status.', 'adminToast', 'adminToastText');
   }
 }
 
-function handleDeleteEvent(eventId) {
-  deleteEvent(eventId);
-  showToast('Event deleted', 'adminToast', 'adminToastText');
-  renderAdminApp();
+async function handleDeleteEvent(eventId) {
+  try {
+    await deleteEvent(eventId);
+    showToast('Event deleted', 'adminToast', 'adminToastText');
+    renderAdminApp();
+  } catch (error) {
+    showToast(error.message || 'Could not delete the event.', 'adminToast', 'adminToastText');
+  }
 }
 
 function setOrganizerFilter(val) {
@@ -2616,21 +2672,28 @@ function setOrganizerFilter(val) {
   renderAdminApp();
 }
 
-function handleUpdateOrganizerStatus(orgId, status) {
+async function handleUpdateOrganizerStatus(orgId, status) {
   if (adminState.auth.role !== 'SUPER_ADMIN') return;
-  const updated = updateOrganizerStatus(orgId, status);
-  if (updated) {
+  try {
+    const updated = await updateOrganizerStatus(orgId, status);
+    if (!updated) return;
     hapticNotification(status === 'APPROVED' ? 'success' : 'warning');
     showToast(`${updated.orgName} marked ${status}`, 'adminToast', 'adminToastText');
     renderAdminApp();
+  } catch (error) {
+    showToast(error.message || 'Could not update organizer access.', 'adminToast', 'adminToastText');
   }
 }
 
-function handleDeleteOrganizer(orgId) {
+async function handleDeleteOrganizer(orgId) {
   if (adminState.auth.role !== 'SUPER_ADMIN') return;
-  deleteOrganizer(orgId);
-  showToast('Organizer removed', 'adminToast', 'adminToastText');
-  renderAdminApp();
+  try {
+    await deleteOrganizer(orgId);
+    showToast('Organizer removed', 'adminToast', 'adminToastText');
+    renderAdminApp();
+  } catch (error) {
+    showToast(error.message || 'Could not remove organizer.', 'adminToast', 'adminToastText');
+  }
 }
 
 function setApplicantEventFilter(val) {
@@ -2643,11 +2706,15 @@ function setApplicantStatusFilter(val) {
   renderAdminApp();
 }
 
-function handleUpdateAppStatus(passId, status) {
-  updateApplicationStatus(passId, status);
-  hapticNotification(status === 'CONFIRMED' ? 'success' : 'warning');
-  showToast(`Pass ${passId} marked ${status}`, 'adminToast', 'adminToastText');
-  renderAdminApp();
+async function handleUpdateAppStatus(passId, status) {
+  try {
+    await updateApplicationStatus(passId, status);
+    hapticNotification(status === 'CONFIRMED' ? 'success' : 'warning');
+    showToast(`Pass ${passId} marked ${status}`, 'adminToast', 'adminToastText');
+    renderAdminApp();
+  } catch (error) {
+    showToast(error.message || 'Could not update the application status.', 'adminToast', 'adminToastText');
+  }
 }
 
 function exportApplicantsCsv() {
@@ -2683,7 +2750,7 @@ function setScannerEvent(val) {
   renderAdminApp();
 }
 
-function processAdminCheckIn(rawInput) {
+async function processAdminCheckIn(rawInput) {
   const input = String(rawInput || '').trim();
   let targetId = input.toUpperCase();
 
@@ -2721,10 +2788,16 @@ function processAdminCheckIn(rawInput) {
     return;
   }
 
-  markApplicationCheckedIn(app.passId);
-  hapticNotification('success');
-  adminState.lastScanResult = { ok: true, message: `Checked in ${app.attendeeName} (${app.passId}) for ${app.eventTitle}.` };
-  renderAdminApp();
+  try {
+    await markApplicationCheckedIn(app.passId);
+    hapticNotification('success');
+    adminState.lastScanResult = { ok: true, message: `Checked in ${app.attendeeName} (${app.passId}) for ${app.eventTitle}.` };
+    renderAdminApp();
+  } catch (error) {
+    hapticNotification('error');
+    adminState.lastScanResult = { ok: false, message: error.message || 'Could not check in this pass.' };
+    renderAdminApp();
+  }
 }
 
 function handleScanQr() {
@@ -2743,7 +2816,7 @@ function handleManualCheckIn() {
  * 4. UNIFIED BOOTSTRAP
  * ========================================================================== */
 
-function bootstrap() {
+async function bootstrap() {
   applyTheme(resolveInitialTheme());
 
   const tg = window.Telegram?.WebApp;
@@ -2765,12 +2838,33 @@ function bootstrap() {
 
   if (document.getElementById('landingEventsRoot')) {
     if (window.lucide) window.lucide.createIcons();
+    let landingDataError = null;
+    try {
+      await window.KuriNewData.initializePublicData();
+    } catch (error) {
+      landingDataError = error;
+      console.error('[Kuri] Could not load public events from Supabase:', error);
+    }
     renderLandingEvents();
+    if (landingDataError) {
+      const notice = document.createElement('div');
+      notice.setAttribute('role', 'alert');
+      notice.className = 'mb-4 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-xs text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200';
+      notice.textContent = `Live event data could not be refreshed: ${landingDataError.message}`;
+      document.getElementById('landingEventsRoot')?.prepend(notice);
+    }
     initLandingScrollEffects();
   }
 
   if (document.getElementById('mainViewport')) {
     const { user, isTelegramEnv } = initTelegram();
+    let appDataError = null;
+    try {
+      await window.KuriNewData.initializeMiniAppData(user);
+    } catch (error) {
+      appDataError = error;
+      console.error('[Kuri] Could not sync Mini App data:', error);
+    }
     appState.tgUser = user;
     appState.isTelegramEnv = isTelegramEnv;
     appState.profile = loadUserProfile(user);
@@ -2798,12 +2892,28 @@ function bootstrap() {
     renderMiniApp();
     updateMiniAppCountdown();
     setInterval(updateMiniAppCountdown, 1000);
+    if (appDataError) {
+      showToast(`Account data could not be synced: ${appDataError.message}`);
+    }
   }
 
   if (document.getElementById('adminRoot') && window.KuriAdminAuth) {
-    const { user, isTelegramEnv } = initTelegram();
-    adminState.auth = window.KuriAdminAuth.checkAdminAuth(user, isTelegramEnv);
+    initTelegram();
+    let adminDataError = null;
+    try {
+      adminState.auth = await window.KuriAdminAuth.checkAdminAuth();
+      if (adminState.auth.authenticated) {
+        await window.KuriNewData.initializeAdminData(adminState.auth);
+      }
+    } catch (error) {
+      adminDataError = error;
+      adminState.auth = { authenticated: false, role: null, id: null, name: null, orgName: null };
+      console.error('[Kuri] Could not initialize the organizer console:', error);
+    }
     renderAdminApp();
+    if (adminDataError) {
+      showToast(`Organizer data could not be loaded: ${adminDataError.message}`, 'adminToast', 'adminToastText');
+    }
   }
 }
 

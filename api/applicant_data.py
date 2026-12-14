@@ -1,0 +1,307 @@
+import json
+import logging
+import os
+import secrets
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler
+from urllib.parse import quote
+
+import requests
+
+from lib.telegram_auth import verify_telegram_chat_membership, verify_telegram_init_data
+
+logger = logging.getLogger(__name__)
+
+
+def _supabase_request(method, table, api_key, project_url, params=None, payload=None, prefer=None):
+    headers = {
+        "apikey": api_key,
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+    }
+    if prefer:
+        headers["Prefer"] = prefer
+
+    response = requests.request(
+        method,
+        f"{project_url.rstrip('/')}/rest/v1/{quote(table)}",
+        headers=headers,
+        params=params,
+        json=payload,
+        timeout=10,
+    )
+    if not response.ok:
+        logger.error("Supabase request failed with status %s.", response.status_code)
+        response.raise_for_status()
+    if not response.content:
+        return []
+    return response.json()
+
+
+def _application_from_row(row):
+    payload = row.get("payload")
+    if not isinstance(payload, dict):
+        payload = {}
+    return {
+        **payload,
+        "passId": row.get("pass_id"),
+        "tgId": row.get("tg_id"),
+        "eventId": row.get("event_id"),
+        "organizerId": row.get("organizer_id"),
+        "status": row.get("status"),
+        "checkedIn": row.get("checked_in", False),
+        "checkedInAt": row.get("checked_in_at"),
+        "createdAt": row.get("created_at"),
+    }
+
+
+def _clean_profile(body, telegram_id):
+    profile = body.get("profile")
+    if not isinstance(profile, dict):
+        raise ValueError("A profile object is required.")
+
+    allowed_fields = ("fullName", "handle", "phone", "organization", "role", "github", "photoUrl")
+    cleaned = {}
+    for field in allowed_fields:
+        value = profile.get(field, "")
+        if not isinstance(value, str):
+            raise ValueError(f"Invalid profile field: {field}.")
+        cleaned[field] = value.strip()[:300]
+    cleaned["tgId"] = telegram_id
+    return cleaned
+
+
+def _validate_event_eligibility(event_payload, body, telegram_user, bot_token):
+    rules = event_payload.get("eligibility", [])
+    checks = body.get("eligibilityChecks", {})
+    if not isinstance(rules, list) or not isinstance(checks, dict):
+        raise ValueError("Event eligibility data is invalid.")
+
+    for rule in rules:
+        if not isinstance(rule, dict) or not rule.get("required", True):
+            continue
+        rule_id = rule.get("id")
+        if rule.get("type") == "toggle":
+            if not rule_id or checks.get(rule_id) is not True:
+                raise ValueError("Complete all required eligibility checks before applying.")
+            continue
+        if rule.get("type") != "channel":
+            raise ValueError("This event has an unsupported eligibility requirement.")
+
+        chat_id = rule.get("channelHandle") or rule.get("chatId")
+        if not isinstance(chat_id, str) or not chat_id.strip():
+            raise ValueError("This event has an invalid Telegram channel requirement.")
+        is_member, _, error = verify_telegram_chat_membership(
+            bot_token,
+            chat_id.strip(),
+            int(telegram_user["id"]),
+        )
+        if not is_member:
+            raise ValueError(error or f"Join {chat_id} before applying.")
+
+
+def _handle_action(action, body, telegram_user, project_url, api_key, bot_token):
+    telegram_id = int(telegram_user["id"])
+
+    if action == "bootstrap":
+        profile_rows = _supabase_request(
+            "GET",
+            "applicant_profiles",
+            api_key,
+            project_url,
+            params={"select": "payload", "tg_id": f"eq.{telegram_id}", "limit": "1"},
+        )
+        application_rows = _supabase_request(
+            "GET",
+            "applications",
+            api_key,
+            project_url,
+            params={
+                "select": "pass_id,tg_id,event_id,organizer_id,status,checked_in,checked_in_at,created_at,payload",
+                "tg_id": f"eq.{telegram_id}",
+                "order": "created_at.desc",
+            },
+        )
+        profile = profile_rows[0].get("payload") if profile_rows else {}
+        return {
+            "profile": profile if isinstance(profile, dict) else {},
+            "applications": [_application_from_row(row) for row in application_rows],
+        }
+
+    if action == "profile.save":
+        profile = _clean_profile(body, telegram_id)
+        _supabase_request(
+            "POST",
+            "applicant_profiles",
+            api_key,
+            project_url,
+            params={"on_conflict": "tg_id"},
+            payload={"tg_id": telegram_id, "payload": profile},
+            prefer="resolution=merge-duplicates,return=representation",
+        )
+        return {"profile": profile}
+
+    if action == "application.create":
+        event_id = body.get("eventId")
+        if not isinstance(event_id, str) or not event_id.strip():
+            raise ValueError("An event ID is required.")
+        event_rows = _supabase_request(
+            "GET",
+            "events",
+            api_key,
+            project_url,
+            params={
+                "select": "id,status,organizer_id,payload",
+                "id": f"eq.{event_id.strip()}",
+                "status": "eq.OPEN",
+                "limit": "1",
+            },
+        )
+        if not event_rows:
+            raise ValueError("This event is no longer open for applications.")
+
+        event = event_rows[0]
+        event_payload = event.get("payload")
+        if not isinstance(event_payload, dict):
+            event_payload = {}
+        _validate_event_eligibility(event_payload, body, telegram_user, bot_token)
+        applicant = body.get("applicant")
+        if not isinstance(applicant, dict):
+            raise ValueError("Application details are required.")
+
+        text_fields = {
+            "attendeeName": ("fullName", 160, True),
+            "handle": ("handle", 100, False),
+            "phone": ("phone", 80, False),
+            "organization": ("organization", 160, False),
+            "github": ("github", 200, False),
+            "pitch": ("pitch", 200, False),
+            "role": ("role", 100, False),
+            "squadMode": ("squadMode", 40, False),
+            "squadCode": ("squadCode", 40, False),
+        }
+        cleaned_applicant = {}
+        for field, (source, max_length, required) in text_fields.items():
+            value = applicant.get(source, "")
+            if not isinstance(value, str):
+                raise ValueError(f"Invalid application field: {source}.")
+            value = value.strip()
+            if required and not value:
+                raise ValueError("Full name is required.")
+            cleaned_applicant[field] = value[:max_length]
+
+        pass_id = f"KCE-2026-{secrets.token_hex(4).upper()}"
+        created_at = datetime.now(timezone.utc).isoformat()
+        status = "UNDER REVIEW" if event_payload.get("approvalMode") == "manual" else "CONFIRMED"
+        organizer_id = event.get("organizer_id") or ""
+        organizer_name = (
+            event_payload.get("organizerName")
+            or event_payload.get("organizer")
+            or "Kuri Creatives & Events"
+        )
+        record = {
+            "passId": pass_id,
+            "tgId": telegram_id,
+            "organizerId": organizer_id,
+            "organizerName": organizer_name,
+            "eventId": event["id"],
+            "eventTitle": event_payload.get("title", ""),
+            "dateDisplay": event_payload.get("dateDisplay", ""),
+            "venue": event_payload.get("venue", ""),
+            **cleaned_applicant,
+            "checkedIn": False,
+            "checkedInAt": None,
+            "status": status,
+            "createdAt": created_at,
+        }
+        rows = _supabase_request(
+            "POST",
+            "applications",
+            api_key,
+            project_url,
+            payload={
+                "pass_id": pass_id,
+                "tg_id": telegram_id,
+                "event_id": event["id"],
+                "organizer_id": organizer_id,
+                "status": status,
+                "checked_in": False,
+                "payload": record,
+            },
+            prefer="return=representation",
+        )
+        return {"application": _application_from_row(rows[0])}
+
+    raise ValueError("Unsupported applicant data action.")
+
+
+class handler(BaseHTTPRequestHandler):
+    def _send_json(self, status_code, payload):
+        body = json.dumps(payload).encode("utf-8")
+        self.send_response(status_code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
+        self.send_header(
+            "Access-Control-Allow-Headers",
+            "Content-Type, X-Telegram-Init-Data",
+        )
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
+        self.send_header(
+            "Access-Control-Allow-Headers",
+            "Content-Type, X-Telegram-Init-Data",
+        )
+        self.end_headers()
+
+    def do_POST(self):
+        bot_token = os.environ.get("BOT_TOKEN", "").strip()
+        api_key = (
+            os.environ.get("SUPABASE_SECRET_KEY")
+            or os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "")
+        ).strip()
+        project_url = os.environ.get(
+            "SUPABASE_URL",
+            "https://dkoyjkxjpblburnjjopz.supabase.co",
+        ).strip()
+        if not bot_token or not api_key or not project_url:
+            self._send_json(500, {"error": "Server integration settings are incomplete."})
+            return
+
+        init_data = self.headers.get("X-Telegram-Init-Data", "").strip()
+        telegram_user = verify_telegram_init_data(init_data, bot_token)
+        if not telegram_user:
+            self._send_json(401, {"error": "Open Kuri inside Telegram to access your account."})
+            return
+
+        try:
+            content_length = int(self.headers.get("Content-Length", "0") or 0)
+            if content_length > 65536:
+                self._send_json(413, {"error": "Request is too large."})
+                return
+            raw_body = self.rfile.read(content_length).decode("utf-8") if content_length else "{}"
+            body = json.loads(raw_body)
+            if not isinstance(body, dict):
+                raise ValueError("Invalid request body.")
+            result = _handle_action(
+                body.get("action"),
+                body,
+                telegram_user,
+                project_url,
+                api_key,
+                bot_token,
+            )
+        except ValueError as exc:
+            self._send_json(400, {"error": str(exc)})
+            return
+        except (requests.RequestException, UnicodeDecodeError) as exc:
+            logger.error("Applicant data request failed (%s).", type(exc).__name__)
+            self._send_json(502, {"error": "Could not complete the data request. Try again shortly."})
+            return
+
+        self._send_json(200, result)

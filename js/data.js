@@ -4,9 +4,83 @@ const STORAGE_KEYS = {
   APPLICATIONS: 'kuri_all_applications_v1',
   ORGANIZERS: 'kuri_organizers_v1',
 };
+const LEGACY_MIGRATION_KEY = 'kuri_supabase_legacy_migration_v1';
 
 let EVENTS_DATA = [];
 let APPLICATIONS_DATA = [];
+const supabase = window.KuriSupabase?.client;
+
+function requireSupabase() {
+  if (!supabase) throw new Error('Supabase is not configured.');
+  return supabase;
+}
+
+function throwOnSupabaseError(error) {
+  if (error) throw new Error(error.message || 'Supabase request failed.');
+}
+
+function mapEventRow(row) {
+  const payload = row.payload && typeof row.payload === 'object' ? row.payload : {};
+  return {
+    ...payload,
+    id: row.id,
+    status: row.status,
+    featured: row.featured,
+    organizerId: row.organizer_id,
+    dateISO: row.date_iso || payload.dateISO || '',
+    applicantCount: Number(row.applicant_count) || 0,
+    createdAt: row.created_at || payload.createdAt,
+  };
+}
+
+function mapApplicationRow(row) {
+  const payload = row.payload && typeof row.payload === 'object' ? row.payload : {};
+  return {
+    ...payload,
+    passId: row.pass_id,
+    tgId: row.tg_id,
+    eventId: row.event_id,
+    organizerId: row.organizer_id,
+    status: row.status,
+    checkedIn: Boolean(row.checked_in),
+    checkedInAt: row.checked_in_at,
+    createdAt: row.created_at || payload.createdAt,
+  };
+}
+
+function cacheEvents(events) {
+  writeJson(STORAGE_KEYS.EVENTS, events);
+  EVENTS_DATA = events;
+}
+
+function cacheApplications(applications) {
+  writeJson(STORAGE_KEYS.APPLICATIONS, applications);
+  APPLICATIONS_DATA = applications;
+}
+
+function mergeApplicationsForTelegramUser(tgId, remoteApplications) {
+  cacheApplications(remoteApplications);
+  writeJson(passesKey(tgId), remoteApplications);
+}
+
+async function callApplicantApi(action, body = {}) {
+  const initData = window.KuriNewTelegram?.getInitData?.() || '';
+  if (!initData) throw new Error('Open Kuri inside Telegram to sync your account.');
+
+  const response = await fetch('/api/applicant_data', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Telegram-Init-Data': initData,
+    },
+    body: JSON.stringify({ ...body, action }),
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    throw new Error(result.error || 'Could not sync your account. Try again shortly.');
+  }
+  return result;
+}
 
 function profileKey(tgId) {
   return `kuri_profile_${tgId}`;
@@ -45,7 +119,7 @@ function getEvents() {
   return EVENTS_DATA;
 }
 
-function saveEvent(eventObj) {
+async function saveEvent(eventObj) {
   const events = getEvents();
   const idx = events.findIndex((e) => e.id === eventObj.id);
   const record = {
@@ -58,35 +132,67 @@ function saveEvent(eventObj) {
   } else {
     events.unshift(record);
   }
-  writeJson(STORAGE_KEYS.EVENTS, events);
-  EVENTS_DATA = events;
+
+  const { data, error } = await requireSupabase().from('events').upsert({
+    id: record.id,
+    status: record.status,
+    featured: Boolean(record.featured),
+    organizer_id: record.organizerId,
+    date_iso: record.dateISO || null,
+    payload: record,
+  }).select('id').single();
+  throwOnSupabaseError(error);
+  if (!data) throw new Error('The event was not saved.');
+  cacheEvents(events);
   return record;
 }
 
-function deleteEvent(eventId) {
+async function deleteEvent(eventId) {
+  const { data, error } = await requireSupabase()
+    .from('events')
+    .delete()
+    .eq('id', eventId)
+    .select('id');
+  throwOnSupabaseError(error);
+  if (!data?.length) throw new Error('Event was not found or you do not have permission to delete it.');
   const events = getEvents().filter((e) => e.id !== eventId);
-  writeJson(STORAGE_KEYS.EVENTS, events);
-  EVENTS_DATA = events;
+  cacheEvents(events);
   return events;
 }
 
-function toggleEventStatus(eventId) {
+async function toggleEventStatus(eventId) {
   const events = getEvents();
   const target = events.find((e) => e.id === eventId);
   if (!target) return null;
-  target.status = target.status === 'OPEN' ? 'CLOSED' : 'OPEN';
-  writeJson(STORAGE_KEYS.EVENTS, events);
-  EVENTS_DATA = events;
+  const nextStatus = target.status === 'OPEN' ? 'CLOSED' : 'OPEN';
+  const { data, error } = await requireSupabase()
+    .from('events')
+    .update({ status: nextStatus })
+    .eq('id', eventId)
+    .select('id')
+    .single();
+  throwOnSupabaseError(error);
+  if (!data) throw new Error('The event status was not updated.');
+  target.status = nextStatus;
+  cacheEvents(events);
   return target;
 }
 
-function toggleEventFeatured(eventId) {
+async function toggleEventFeatured(eventId) {
   const events = getEvents();
   const target = events.find((e) => e.id === eventId);
   if (!target) return null;
-  target.featured = !target.featured;
-  writeJson(STORAGE_KEYS.EVENTS, events);
-  EVENTS_DATA = events;
+  const nextFeatured = !target.featured;
+  const { data, error } = await requireSupabase()
+    .from('events')
+    .update({ featured: nextFeatured })
+    .eq('id', eventId)
+    .select('id')
+    .single();
+  throwOnSupabaseError(error);
+  if (!data) throw new Error('The featured status was not updated.');
+  target.featured = nextFeatured;
+  cacheEvents(events);
   return target;
 }
 
@@ -112,7 +218,12 @@ function saveOrganizer(orgObj) {
   return record;
 }
 
-function updateOrganizerStatus(orgId, status) {
+async function updateOrganizerStatus(orgId, status) {
+  const { error } = await requireSupabase().rpc('set_organizer_status', {
+    target_profile_id: orgId,
+    new_status: status,
+  });
+  throwOnSupabaseError(error);
   const list = getOrganizers();
   const target = list.find((o) => o.id === orgId);
   if (!target) return null;
@@ -121,7 +232,11 @@ function updateOrganizerStatus(orgId, status) {
   return target;
 }
 
-function deleteOrganizer(orgId) {
+async function deleteOrganizer(orgId) {
+  const { error } = await requireSupabase().rpc('remove_organizer', {
+    target_profile_id: orgId,
+  });
+  throwOnSupabaseError(error);
   const list = getOrganizers().filter((o) => o.id !== orgId);
   writeJson(STORAGE_KEYS.ORGANIZERS, list);
   return list;
@@ -133,7 +248,32 @@ function getApplications() {
   return APPLICATIONS_DATA;
 }
 
-function saveApplication(appObj) {
+async function saveApplication(appObj) {
+  if (window.KuriNewTelegram?.getInitData?.()) {
+    const result = await callApplicantApi('application.create', {
+      eventId: appObj.eventId,
+      applicant: {
+        fullName: appObj.attendeeName,
+        handle: appObj.handle,
+        phone: appObj.phone,
+        organization: appObj.organization,
+        github: appObj.github,
+        pitch: appObj.pitch,
+        role: appObj.role,
+        squadMode: appObj.squadMode,
+        squadCode: appObj.squadCode,
+      },
+      eligibilityChecks: appObj.eligibilityChecks || {},
+    });
+    const saved = result.application;
+    const apps = getApplications().filter((item) => String(item.tgId) !== String(saved.tgId));
+    const userApps = getApplications().filter((item) => String(item.tgId) === String(saved.tgId));
+    userApps.unshift(saved);
+    cacheApplications([...userApps, ...apps]);
+    writeJson(passesKey(saved.tgId), userApps);
+    return saved;
+  }
+
   const apps = getApplications();
   const idx = apps.findIndex((a) => a.passId === appObj.passId);
   const record = {
@@ -147,8 +287,7 @@ function saveApplication(appObj) {
   } else {
     apps.unshift(record);
   }
-  writeJson(STORAGE_KEYS.APPLICATIONS, apps);
-  APPLICATIONS_DATA = apps;
+  cacheApplications(apps);
 
   if (record.tgId !== undefined && record.tgId !== null) {
     const userPasses = getUserPasses(record.tgId);
@@ -164,29 +303,49 @@ function saveApplication(appObj) {
   return record;
 }
 
-function updateApplicationStatus(passId, status) {
+async function updateApplicationStatus(passId, status) {
+  const { data, error } = await requireSupabase()
+    .from('applications')
+    .update({ status })
+    .eq('pass_id', passId)
+    .select('pass_id')
+    .single();
+  throwOnSupabaseError(error);
+  if (!data) throw new Error('The application status was not updated.');
   const apps = getApplications();
   const target = apps.find((a) => a.passId === passId);
   if (!target) return null;
   target.status = status;
-  writeJson(STORAGE_KEYS.APPLICATIONS, apps);
-  APPLICATIONS_DATA = apps;
+  cacheApplications(apps);
   return target;
 }
 
-function markApplicationCheckedIn(passId) {
+async function markApplicationCheckedIn(passId) {
+  const checkedInAt = new Date().toISOString();
+  const { data, error } = await requireSupabase()
+    .from('applications')
+    .update({ checked_in: true, checked_in_at: checkedInAt })
+    .eq('pass_id', passId)
+    .select('pass_id')
+    .single();
+  throwOnSupabaseError(error);
+  if (!data) throw new Error('The pass was not checked in.');
   const apps = getApplications();
   const target = apps.find((a) => a.passId === passId);
   if (!target) return null;
   target.checkedIn = true;
-  target.checkedInAt = new Date().toISOString();
-  writeJson(STORAGE_KEYS.APPLICATIONS, apps);
-  APPLICATIONS_DATA = apps;
+  target.checkedInAt = checkedInAt;
+  cacheApplications(apps);
   return target;
 }
 
 function getEventApplicantCount(eventId) {
-  return getApplications().filter((a) => a.eventId === eventId && a.status !== 'REJECTED').length;
+  const event = getEvents().find((item) => item.id === eventId);
+  const cachedCount = getApplications().filter(
+    (app) => app.eventId === eventId && app.status !== 'REJECTED'
+  ).length;
+  const remoteCount = Number(event?.applicantCount);
+  return Number.isFinite(remoteCount) ? remoteCount : cachedCount;
 }
 
 function loadUserProfile(tgUser) {
@@ -223,8 +382,15 @@ function loadUserProfile(tgUser) {
   };
 }
 
-function saveUserProfile(tgId, profile) {
-  writeJson(profileKey(tgId), { ...profile, tgId });
+async function saveUserProfile(tgId, profile) {
+  const record = { ...profile, tgId };
+  if (window.KuriNewTelegram?.getInitData?.()) {
+    const result = await callApplicantApi('profile.save', { profile: record });
+    writeJson(profileKey(tgId), result.profile);
+    return result.profile;
+  }
+  writeJson(profileKey(tgId), record);
+  return record;
 }
 
 function getUserPasses(tgId) {
@@ -259,6 +425,201 @@ function saveUserVerified(tgId, verifiedMap) {
   writeJson(verifiedKey(tgId), verifiedMap || {});
 }
 
+async function initializePublicData() {
+  const { data, error } = await requireSupabase()
+    .from('events')
+    .select('id,status,featured,organizer_id,date_iso,applicant_count,payload,created_at')
+    .eq('status', 'OPEN')
+    .order('featured', { ascending: false })
+    .order('date_iso', { ascending: true });
+  throwOnSupabaseError(error);
+
+  const remoteOpenEvents = (data || []).map(mapEventRow);
+  const cachedClosedEvents = getEvents().filter((event) => event.status !== 'OPEN');
+  cacheEvents([...remoteOpenEvents, ...cachedClosedEvents]);
+}
+
+async function initializeMiniAppData(user) {
+  await initializePublicData();
+
+  if (!window.KuriNewTelegram?.getInitData?.()) return;
+
+  const result = await callApplicantApi('bootstrap');
+  if (result.profile && Object.keys(result.profile).length > 0) {
+    writeJson(profileKey(user.id), { ...result.profile, tgId: user.id });
+  }
+  mergeApplicationsForTelegramUser(
+    user.id,
+    Array.isArray(result.applications) ? result.applications : []
+  );
+}
+
+async function migrateLegacyLocalData(client, auth) {
+  if (auth.role !== 'SUPER_ADMIN' || readJson(LEGACY_MIGRATION_KEY, false)) return;
+
+  const legacyEvents = getEvents();
+  const legacyApplications = getApplications();
+  const existingEventIds = new Set();
+  const existingPassIds = new Set();
+
+  for (let index = 0; index < legacyEvents.length; index += 100) {
+    const ids = legacyEvents
+      .slice(index, index + 100)
+      .map((event) => event.id)
+      .filter((id) => typeof id === 'string' && id.length > 0);
+    if (!ids.length) continue;
+    const { data, error } = await client.from('events').select('id').in('id', ids);
+    throwOnSupabaseError(error);
+    (data || []).forEach((row) => existingEventIds.add(row.id));
+  }
+
+  for (let index = 0; index < legacyApplications.length; index += 100) {
+    const passIds = legacyApplications
+      .slice(index, index + 100)
+      .map((application) => application.passId)
+      .filter((passId) => typeof passId === 'string' && passId.length > 0);
+    if (!passIds.length) continue;
+    const { data, error } = await client
+      .from('applications')
+      .select('pass_id')
+      .in('pass_id', passIds);
+    throwOnSupabaseError(error);
+    (data || []).forEach((row) => existingPassIds.add(row.pass_id));
+  }
+
+  const seenEventIds = new Set(existingEventIds);
+  const eventRows = [];
+  for (const event of legacyEvents) {
+    if (!event || typeof event.id !== 'string' || !event.id) {
+      throw new Error('Legacy events contain an invalid event ID; fix the local records before migration.');
+    }
+    if (seenEventIds.has(event.id)) continue;
+    seenEventIds.add(event.id);
+    eventRows.push({
+      id: event.id,
+      status: event.status === 'CLOSED' ? 'CLOSED' : 'OPEN',
+      featured: Boolean(event.featured),
+      organizer_id: event.organizerId || auth.id,
+      date_iso: event.dateISO || null,
+      applicant_count: 0,
+      payload: event,
+    });
+  }
+
+  for (let index = 0; index < eventRows.length; index += 100) {
+    const { error } = await client.from('events').insert(eventRows.slice(index, index + 100));
+    throwOnSupabaseError(error);
+  }
+
+  const eventById = new Map(legacyEvents.map((event) => [event.id, event]));
+  const seenPassIds = new Set(existingPassIds);
+  const applicationRows = [];
+  for (const application of legacyApplications) {
+    if (!application || typeof application.passId !== 'string' || !application.passId) {
+      throw new Error('Legacy applications contain an invalid pass ID; fix the local records before migration.');
+    }
+    if (seenPassIds.has(application.passId)) continue;
+    seenPassIds.add(application.passId);
+
+    const tgId = Number(application.tgId);
+    if (tgId === 999999999) {
+      console.warn(`Guest preview pass ${application.passId} was not imported.`);
+      continue;
+    }
+    if (!Number.isSafeInteger(tgId) || tgId <= 0) {
+      throw new Error(`Legacy pass ${application.passId} has an invalid Telegram ID.`);
+    }
+    if (!['UNDER REVIEW', 'CONFIRMED', 'REJECTED'].includes(application.status)) {
+      throw new Error(`Legacy pass ${application.passId} has an unsupported status.`);
+    }
+    const event = eventById.get(application.eventId);
+    const organizerId = application.organizerId || event?.organizerId || auth.id;
+    applicationRows.push({
+        pass_id: application.passId,
+        tg_id: tgId,
+        event_id: application.eventId,
+        organizer_id: organizerId,
+        status: application.status,
+        checked_in: Boolean(application.checkedIn),
+        checked_in_at: application.checkedInAt || null,
+        payload: { ...application, tgId, organizerId },
+    });
+  }
+
+  for (let index = 0; index < applicationRows.length; index += 100) {
+    const { error } = await client
+      .from('applications')
+      .insert(applicationRows.slice(index, index + 100));
+    throwOnSupabaseError(error);
+  }
+
+  try {
+    localStorage.setItem(
+      LEGACY_MIGRATION_KEY,
+      JSON.stringify({ completedAt: new Date().toISOString() })
+    );
+  } catch (error) {
+    throw new Error(`Legacy data migrated, but the migration marker could not be saved: ${error.message}`);
+  }
+}
+
+async function initializeAdminData(auth) {
+  const client = requireSupabase();
+  await migrateLegacyLocalData(client, auth);
+  let eventQuery = client
+    .from('events')
+    .select('id,status,featured,organizer_id,date_iso,applicant_count,payload,created_at')
+    .order('created_at', { ascending: false });
+  let applicationQuery = client
+    .from('applications')
+    .select('pass_id,tg_id,event_id,organizer_id,status,checked_in,checked_in_at,created_at,payload')
+    .order('created_at', { ascending: false });
+
+  if (auth.role !== 'SUPER_ADMIN') {
+    eventQuery = eventQuery.eq('organizer_id', auth.id);
+    applicationQuery = applicationQuery.eq('organizer_id', auth.id);
+  }
+
+  const [eventsResult, applicationsResult] = await Promise.all([eventQuery, applicationQuery]);
+  throwOnSupabaseError(eventsResult.error);
+  throwOnSupabaseError(applicationsResult.error);
+
+  cacheEvents((eventsResult.data || []).map(mapEventRow));
+  cacheApplications((applicationsResult.data || []).map(mapApplicationRow));
+
+  if (auth.role === 'SUPER_ADMIN') {
+    const { data, error } = await client
+      .from('profiles')
+      .select('id,email,full_name,org_name,telegram_id,role,status,created_at')
+      .eq('role', 'ORGANIZER')
+      .order('created_at', { ascending: false });
+    throwOnSupabaseError(error);
+    const organizers = (data || []).map((profile) => ({
+      id: profile.id,
+      email: profile.email,
+      name: profile.full_name,
+      orgName: profile.org_name,
+      tgId: profile.telegram_id,
+      role: profile.role,
+      status: profile.status,
+      createdAt: profile.created_at,
+    }));
+    writeJson(STORAGE_KEYS.ORGANIZERS, organizers);
+  }
+}
+
+function clearAdminCache() {
+  const publicEvents = getEvents().filter((event) => event.status === 'OPEN');
+  try {
+    localStorage.removeItem(STORAGE_KEYS.APPLICATIONS);
+    localStorage.removeItem(STORAGE_KEYS.ORGANIZERS);
+  } catch (error) {
+    throw new Error(`Could not clear private admin data from this browser: ${error.message}`);
+  }
+  APPLICATIONS_DATA = [];
+  cacheEvents(publicEvents);
+}
+
 // Hydrate initial arrays
 getEvents();
 getApplications();
@@ -267,6 +628,10 @@ window.KuriNewData = {
   STORAGE_KEYS,
   EVENTS_DATA,
   APPLICATIONS_DATA,
+  initializePublicData,
+  initializeMiniAppData,
+  initializeAdminData,
+  clearAdminCache,
   getEvents,
   saveEvent,
   deleteEvent,

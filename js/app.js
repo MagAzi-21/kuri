@@ -321,7 +321,7 @@ function renderLandingEvents() {
               <div class="text-[9px] text-zinc-500">SEC</div>
             </div>
           </div>
-          <a href="app.html?event=${encodeURIComponent(nearest.id)}" class="w-full py-3 rounded-xl bg-[#D20000] hover:bg-[#B91C1C] dark:hover:bg-[#E10600] text-white text-xs font-bold flex items-center justify-center gap-2 transition shadow-md shadow-red-950/30">
+          <a href="app.html?startapp=event_${encodeURIComponent(nearest.id)}" class="w-full py-3 rounded-xl bg-[#D20000] hover:bg-[#B91C1C] dark:hover:bg-[#E10600] text-white text-xs font-bold flex items-center justify-center gap-2 transition shadow-md shadow-red-950/30">
             <span>Apply in Mini App</span>
             <i data-lucide="arrow-right" class="w-4 h-4"></i>
           </a>
@@ -361,7 +361,7 @@ function renderLandingEvents() {
                     <div class="h-full bg-[#D20000] rounded-full" style="width: ${pct}%"></div>
                   </div>
                 </div>
-                <a href="app.html?event=${encodeURIComponent(ev.id)}" class="w-full py-2.5 rounded-xl kuri-surface hover:bg-[#D20000] hover:text-white border kuri-text-primary text-xs font-bold flex items-center justify-center gap-1.5 transition">
+                <a href="app.html?startapp=event_${encodeURIComponent(ev.id)}" class="w-full py-2.5 rounded-xl kuri-surface hover:bg-[#D20000] hover:text-white border kuri-text-primary text-xs font-bold flex items-center justify-center gap-1.5 transition">
                   <span>Apply in Mini App</span>
                   <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
                 </a>
@@ -1134,17 +1134,21 @@ function switchTab(tabName) {
   if (viewport) viewport.scrollTop = 0;
 }
 
-function openEventDetail(eventId) {
-  const ev = getEvents().find((e) => e.id === eventId);
-  if (!ev) return;
-
-  hapticImpact('light');
-  appState.activeEventId = eventId;
+function setActiveEventDetail(ev) {
+  appState.activeEventId = ev.id;
   appState.eligibilityChecks = { ...appState.verifiedChannels };
   appState.eligibilityUnlocked = false;
   appState.selectedRole = appState.profile.role || 'Backend / Cloud';
   appState.squadMode = ev.type === 'run' ? 'Create Squad' : 'Solo';
   appState.generatedSquadCode = 'KURI-' + Math.floor(100 + Math.random() * 900);
+}
+
+function openEventDetail(eventId) {
+  const ev = getEvents().find((e) => e.id === eventId);
+  if (!ev) return;
+
+  hapticImpact('light');
+  setActiveEventDetail(ev);
 
   updateChromeButtons();
   renderMiniApp();
@@ -2775,10 +2779,17 @@ function bootstrap() {
     appState.selectedRole = appState.profile.role || 'Backend / Cloud';
 
     const params = new URLSearchParams(window.location.search);
-    const deepEventId = params.get('event');
-    if (deepEventId && getEvents().some((e) => e.id === deepEventId && e.status === 'OPEN')) {
-      appState.activeEventId = deepEventId;
-      appState.eligibilityChecks = { ...appState.verifiedChannels };
+    const tgStartParam = window.Telegram?.WebApp?.initDataUnsafe?.start_param;
+    const startParam = tgStartParam || params.get('startapp');
+    if (startParam === 'apply') {
+      appState.activeTab = 'events';
+      appState.activeEventId = null;
+    } else {
+      const deepEventId = startParam?.startsWith('event_')
+        ? startParam.slice('event_'.length)
+        : params.get('event');
+      const deepEvent = getEvents().find((e) => e.id === deepEventId && e.status === 'OPEN');
+      if (deepEvent) setActiveEventDetail(deepEvent);
     }
 
     syncMiniAppHeader();

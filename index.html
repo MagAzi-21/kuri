@@ -5,6 +5,17 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#000000" />
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script>
+    (function () {
+      const tgParam = window.Telegram?.WebApp?.initDataUnsafe?.start_param;
+      const urlParams = new URLSearchParams(window.location.search);
+      const startParam = tgParam || urlParams.get('startapp') || urlParams.get('tgWebAppStartParam');
+      if (startParam) {
+        window.location.replace('app.html?startapp=' + encodeURIComponent(startParam));
+      }
+    })();
+  </script>
   <title>Kuri Creatives &amp; Events — Engineering Ethiopia's Next Wave</title>
 
   <link rel="icon" type="image/png" href="assets/favicon.png" />
@@ -134,7 +145,7 @@
             </p>
 
             <div class="flex flex-wrap items-center gap-3 pt-1">
-              <a href="#events"
+              <a href="app.html?startapp=apply"
                 class="inline-flex items-center gap-2 px-5 py-2.5 rounded-full kuri-card/90 backdrop-blur-md border kuri-text-primary text-xs font-semibold hover:opacity-85 transition active:scale-95">
                 <span>Explore Events</span>
               </a>
@@ -833,7 +844,7 @@
             </span>
           </a>
 
-          <a href="#events"
+          <a href="app.html?startapp=apply"
             class="group glass-card rounded-full px-6 py-4 flex items-center justify-between gap-4 text-xs font-medium kuri-text-primary transition">
             <span>Explore Upcoming Events</span>
             <span

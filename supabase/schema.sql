@@ -46,6 +46,22 @@ create table if not exists public.application_submission_keys (
   primary key (event_id, tg_id)
 );
 
+create table if not exists public.application_duplicate_archive (
+  pass_id text primary key,
+  pass_code text,
+  tg_id bigint not null,
+  event_id text not null,
+  organizer_id text not null,
+  status text not null,
+  checked_in boolean not null,
+  checked_in_at timestamptz,
+  payload jsonb not null,
+  created_at timestamptz not null,
+  updated_at timestamptz not null,
+  archived_at timestamptz not null default now(),
+  archive_reason text not null default 'duplicate_submission'
+);
+
 insert into public.application_submission_keys (event_id, tg_id)
 select distinct event_id, tg_id
 from public.applications
@@ -413,6 +429,83 @@ create trigger applications_update_applicant_count
   after insert or update or delete on public.applications
   for each row execute procedure public.update_applicant_count();
 
+-- Archive repeated submissions before removing them from the active application list.
+with ranked_applications as (
+  select
+    pass_id,
+    pass_code,
+    tg_id,
+    event_id,
+    organizer_id,
+    status,
+    checked_in,
+    checked_in_at,
+    payload,
+    created_at,
+    updated_at,
+    row_number() over (
+      partition by event_id, tg_id
+      order by
+        case status
+          when 'CHECKED_IN' then 1
+          when 'APPROVED' then 2
+          when 'PENDING' then 3
+          when 'REJECTED' then 4
+          else 5
+        end,
+        created_at asc,
+        pass_id asc
+    ) as application_rank
+  from public.applications
+),
+archived_duplicates as (
+  insert into public.application_duplicate_archive (
+    pass_id,
+    pass_code,
+    tg_id,
+    event_id,
+    organizer_id,
+    status,
+    checked_in,
+    checked_in_at,
+    payload,
+    created_at,
+    updated_at
+  )
+  select
+    pass_id,
+    pass_code,
+    tg_id,
+    event_id,
+    organizer_id,
+    status,
+    checked_in,
+    checked_in_at,
+    payload,
+    created_at,
+    updated_at
+  from ranked_applications
+  where application_rank > 1
+  on conflict (pass_id) do nothing
+  returning pass_id
+),
+deleted_duplicates as (
+  delete from public.applications as application
+  using archived_duplicates as archived
+  where application.pass_id = archived.pass_id
+  returning application.pass_id
+)
+select count(*) as archived_duplicate_applications
+from deleted_duplicates;
+
+update public.events as event
+set applicant_count = (
+  select count(*)::integer
+  from public.applications as application
+  where application.event_id = event.id
+    and application.status <> 'REJECTED'
+);
+
 drop trigger if exists events_guard_featured on public.events;
 create trigger events_guard_featured
   before insert or update on public.events
@@ -422,12 +515,15 @@ alter table public.profiles enable row level security;
 alter table public.events enable row level security;
 alter table public.applications enable row level security;
 alter table public.application_submission_keys enable row level security;
+alter table public.application_duplicate_archive enable row level security;
 alter table public.applicant_profiles enable row level security;
 
 revoke all on public.profiles, public.events, public.applications, public.applicant_profiles
   from public, anon, authenticated;
 revoke all on public.application_submission_keys
   from public, anon, authenticated;
+revoke all on public.application_duplicate_archive
+  from public, anon, authenticated, service_role;
 revoke all on function public.claim_application_submission_key()
   from public, anon, authenticated;
 grant execute on function public.claim_application_submission_key()

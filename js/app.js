@@ -224,12 +224,20 @@ function toggleTheme() {
   applyTheme(next);
 }
 
-function showToast(message, bannerId = 'toastBanner', textId = 'toastText') {
+function showToast(message, bannerId = 'toastBanner', textId = 'toastText', tone = 'default') {
   const banner = document.getElementById(bannerId) || document.getElementById('adminToast');
   const text = document.getElementById(textId) || document.getElementById('adminToastText');
   if (!banner || !text) return;
 
   text.textContent = message;
+  if (banner.id === 'adminToast') {
+    const dot = banner.querySelector('.w-2.h-2');
+    const card = banner.firstElementChild;
+    if (dot) {
+      dot.className = `w-2 h-2 rounded-full shrink-0 ${tone === 'success' ? 'bg-emerald-500' : 'bg-[#D20000]'}`;
+    }
+    card?.classList.toggle('border-emerald-500/60', tone === 'success');
+  }
   banner.classList.remove('opacity-0', '-translate-y-2');
   banner.classList.add('opacity-100', 'translate-y-0');
 
@@ -281,13 +289,32 @@ function getCampaignLabel(campaignType) {
   })[campaignType] || 'EVENT';
 }
 
+function getDefaultBadgeText(campaignType) {
+  return ({
+    event: 'Event',
+    recruitment: 'Core Team',
+    hackathon: 'Hackathon',
+    workshop: 'Workshop',
+    custom: 'Custom',
+  })[campaignType] || 'Event';
+}
+
+function getCampaignTypeFromBadge(badgeText) {
+  const value = String(badgeText || '').trim().toLowerCase();
+  if (value === 'event') return 'event';
+  if (value.includes('core team') || value.includes('recruit')) return 'recruitment';
+  if (value.includes('hackathon')) return 'hackathon';
+  if (value.includes('workshop')) return 'workshop';
+  return 'custom';
+}
+
 const DEFAULT_ENABLED_MODULES = {
   badge: true,
   category: false,
-  schedule: false,
-  location: false,
+  schedule: true,
+  location: true,
   capacity: false,
-  poster: false,
+  poster: true,
   communityGate: false,
 };
 
@@ -2113,7 +2140,7 @@ function renderStudioModuleSwitch(key, label, enabled) {
     <label for="${id}" class="flex items-center justify-between gap-3 cursor-pointer">
       <span class="text-xs font-bold kuri-text-primary">${escapeHtml(label)}</span>
       <span class="relative inline-flex items-center">
-        <input id="${id}" type="checkbox" ${enabled ? 'checked' : ''} onchange="toggleStudioModule('${key}', this.checked)" class="peer sr-only" />
+        <input id="${id}" type="checkbox" aria-controls="module-panel-${key}" aria-expanded="${enabled}" ${enabled ? 'checked' : ''} onchange="toggleStudioModule('${key}', this.checked)" class="peer sr-only" />
         <span class="w-10 h-6 rounded-full bg-zinc-300 dark:bg-zinc-800 peer-checked:bg-[#D20000] transition"></span>
         <span class="absolute left-0.5 top-0.5 w-5 h-5 rounded-full bg-white shadow transition peer-checked:translate-x-4"></span>
       </span>
@@ -2146,28 +2173,33 @@ function renderCustomInfoBlockBuilder() {
 }
 
 function renderCommunityGateBuilder(editingEvent, selectedPresetCommunityIds) {
+  const enabled = getStudioModules(editingEvent).communityGate;
   return `
-    <div id="module-panel-communityGate" class="${getStudioModules(editingEvent).communityGate ? '' : 'hidden'} space-y-4">
-      <p class="text-[11px] kuri-text-secondary">Add channel membership checks or applicant-confirmed eligibility toggles. Turn this module off for an open public form.</p>
-      <div class="grid sm:grid-cols-2 gap-2">
-        ${PRESET_COMMUNITIES.map((community) => `
-          <label class="flex items-center gap-2.5 kuri-surface border rounded-xl px-3 py-2.5 min-h-[44px] cursor-pointer">
-            <input type="checkbox" name="presetCommunity" value="${escapeHtml(community.id)}" ${selectedPresetCommunityIds.has(community.id) ? 'checked' : ''} class="accent-[#D20000] w-4 h-4 rounded shrink-0" />
-            <span class="text-xs kuri-text-primary truncate">${escapeHtml(community.handle)}</span>
-          </label>
-        `).join('')}
-      </div>
-      <div id="customCommunityList" class="space-y-2">${renderCustomCommunityList()}</div>
-      <div class="grid grid-cols-1 sm:grid-cols-5 gap-2">
-        <input id="customCommHandle" type="text" placeholder="@custom_channel" class="sm:col-span-2 w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs font-mono" />
-        <input id="customCommUrl" type="url" placeholder="https://t.me/custom_channel" class="sm:col-span-2 w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs font-mono" />
-        <button type="button" onclick="addCustomCommunity()" class="min-h-[44px] rounded-xl kuri-surface border text-xs font-bold">+ Add channel</button>
-      </div>
-      <div class="space-y-2">
-        <div id="customEligibilityList" class="space-y-2">${renderCustomEligibilityList()}</div>
-        <div class="flex flex-col sm:flex-row gap-2">
-          <input id="newQuestionInput" type="text" placeholder="e.g. I am available every Friday" class="w-full sm:flex-1 kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs" />
-          <button type="button" onclick="addCustomQuestion()" class="min-h-[44px] px-4 rounded-xl kuri-surface border text-xs font-bold">+ Add checkbox</button>
+    <div id="module-panel-communityGate" class="studio-module-panel ${enabled ? 'is-open' : ''}" aria-hidden="${!enabled}" ${enabled ? '' : 'inert'}>
+      <div class="studio-module-panel-inner">
+        <div class="space-y-4">
+          <p class="text-[11px] kuri-text-secondary">Add channel membership checks or applicant-confirmed eligibility toggles. Turn this module off for an open public form.</p>
+          <div class="grid sm:grid-cols-2 gap-2">
+            ${PRESET_COMMUNITIES.map((community) => `
+              <label class="flex items-center gap-2.5 kuri-surface border rounded-xl px-3 py-2.5 min-h-[44px] cursor-pointer">
+                <input type="checkbox" name="presetCommunity" value="${escapeHtml(community.id)}" ${selectedPresetCommunityIds.has(community.id) ? 'checked' : ''} class="accent-[#D20000] w-4 h-4 rounded shrink-0" />
+                <span class="text-xs kuri-text-primary truncate">${escapeHtml(community.handle)}</span>
+              </label>
+            `).join('')}
+          </div>
+          <div id="customCommunityList" class="space-y-2">${renderCustomCommunityList()}</div>
+          <div class="grid grid-cols-1 sm:grid-cols-5 gap-2">
+            <input id="customCommHandle" type="text" placeholder="@channel" class="sm:col-span-2 w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs font-mono" />
+            <input id="customCommUrl" type="url" placeholder="https://t.me/channel" class="sm:col-span-2 w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs font-mono" />
+            <button type="button" onclick="addCustomCommunity()" class="min-h-[44px] rounded-xl kuri-surface border text-xs font-bold">+ Add channel</button>
+          </div>
+          <div class="space-y-2">
+            <div id="customEligibilityList" class="space-y-2">${renderCustomEligibilityList()}</div>
+            <div class="flex flex-col sm:flex-row gap-2">
+              <input id="newQuestionInput" type="text" placeholder="Eligibility rule, e.g. Available every Friday" class="w-full sm:flex-1 kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs" />
+              <button type="button" onclick="addCustomQuestion()" class="min-h-[44px] px-4 rounded-xl kuri-surface border text-xs font-bold">+ Add checkbox</button>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -2196,13 +2228,15 @@ function renderCustomEligibilityList() {
 
 function renderOrganizerStudioEditor(editingEvent, campaignType, selectedPresetCommunityIds, posterPreviewUrl) {
   const modules = getStudioModules(editingEvent);
-  const legacyHasDate = Boolean(editingEvent?.eventDate || editingEvent?.dateISO);
   const legacyHasDeadline = Boolean(editingEvent?.applicationDeadline);
   const scheduleMode = editingEvent?.scheduleMode
-    || (legacyHasDate && legacyHasDeadline ? 'both' : legacyHasDeadline ? 'application_deadline' : 'event_datetime');
+    || (editingEvent?.scheduleText ? 'custom_text' : legacyHasDeadline ? 'application_deadline' : 'event_datetime');
   const locationMode = editingEvent?.locationMode
     || (editingEvent?.venue || editingEvent?.city ? 'physical' : editingEvent?.locationText ? 'custom' : 'physical');
-  const badgeText = editingEvent?.badgeText || (editingEvent ? getCampaignLabel(campaignType) : 'Event');
+  const badgeText = editingEvent?.badgeText || getDefaultBadgeText(campaignType);
+  const hasCustomSchedule = scheduleMode === 'custom_text';
+  const hasDeadline = legacyHasDeadline || scheduleMode === 'application_deadline' || scheduleMode === 'both';
+  const postCampaignType = getCampaignTypeFromBadge(badgeText);
   return `
     <form id="organizerStudioForm" onsubmit="handlePublishEvent(event)" class="lg:col-span-7 min-w-0 w-full kuri-surface border rounded-2xl p-4 sm:p-6 space-y-5">
       <div class="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 pb-3.5">
@@ -2226,109 +2260,117 @@ function renderOrganizerStudioEditor(editingEvent, campaignType, selectedPresetC
             <label for="evTitle" class="block text-[11px] font-semibold kuri-text-secondary mb-1">Title <span class="text-[#D20000]">*</span></label>
             <input id="evTitle" type="text" required maxlength="160" value="${escapeHtml(editingEvent?.title || '')}" placeholder="Give this opportunity a clear title" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs" />
           </div>
-          <div class="sm:col-span-2">
-            ${renderKuriSelect('evCampaignType', campaignType, [
-              { value: 'event', label: 'Event' },
-              { value: 'recruitment', label: 'Core Team / Recruitment' },
-              { value: 'hackathon', label: 'Hackathon / Cohort' },
-              { value: 'workshop', label: 'Workshop' },
-              { value: 'custom', label: 'Custom Application' },
-            ], { label: 'Campaign type', onchange: 'handleCampaignTypeChange(this.value)' })}
+          <div>
+            <label for="evBadgeText" class="block text-[11px] font-semibold kuri-text-secondary mb-1">Post Type / Badge</label>
+            <input id="evBadgeText" type="text" maxlength="40" value="${escapeHtml(badgeText)}" placeholder="Event, Core Team, Opportunity..." class="w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs" />
+            <div class="flex flex-wrap gap-1.5 mt-2">${['Event', 'Core Team', 'Hackathon', 'Workshop', 'Custom'].map((preset) => `
+              <button type="button" onclick="setStudioPreset('evBadgeText', '${preset}')" class="px-2.5 py-1 rounded-full kuri-surface border text-[10px] font-semibold">${preset}</button>
+            `).join('')}</div>
           </div>
-          <div class="sm:col-span-2 rounded-xl border p-3 space-y-3">
-            ${renderStudioModuleSwitch('badge', 'Show badge / tag', modules.badge)}
-            <div id="module-panel-badge" class="${modules.badge ? '' : 'hidden'} space-y-2">
-              <input id="evBadgeText" type="text" maxlength="40" value="${escapeHtml(badgeText)}" placeholder="Event, Core Team, Opportunity..." class="w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs" />
-              <div class="flex flex-wrap gap-1.5">${['Event', 'Core Team', 'Hackathon', 'Opportunity', 'Custom'].map((preset) => `
-                <button type="button" onclick="setStudioPreset('evBadgeText', '${preset}', 'badge')" class="px-2.5 py-1 rounded-full kuri-surface border text-[10px] font-semibold">${preset}</button>
-              `).join('')}</div>
-            </div>
-          </div>
-          <div class="sm:col-span-2 rounded-xl border p-3 space-y-3">
-            ${renderStudioModuleSwitch('category', 'Show category', modules.category)}
-            <div id="module-panel-category" class="${modules.category ? '' : 'hidden'} space-y-2">
-              <input id="evCategory" type="text" maxlength="48" value="${escapeHtml(editingEvent?.category || '')}" placeholder="Optional category" class="w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs" />
-              <div class="flex flex-wrap gap-1.5">${['Workshop', 'Creative Lab', 'Community', 'Technology', 'Education'].map((preset) => `
-                <button type="button" onclick="setStudioPreset('evCategory', '${preset}', 'category')" class="px-2.5 py-1 rounded-full kuri-surface border text-[10px] font-semibold">${preset}</button>
-              `).join('')}</div>
-            </div>
-          </div>
-          <div class="sm:col-span-2">
-            <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Campaign type</label>
-            <p class="text-xs kuri-text-secondary">Controls the application flow and reporting label. The public badge above is fully editable.</p>
+          <div>
+            <label for="evCategory" class="block text-[11px] font-semibold kuri-text-secondary mb-1">Category <span class="font-normal">(optional)</span></label>
+            <input id="evCategory" type="text" maxlength="48" value="${escapeHtml(editingEvent?.category || '')}" placeholder="Leave blank to omit" class="w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs" />
+            <div class="flex flex-wrap gap-1.5 mt-2">${['Tech & Cloud', 'Design', 'Community', 'Business'].map((preset) => `
+              <button type="button" onclick="setStudioPreset('evCategory', '${preset}')" class="px-2.5 py-1 rounded-full kuri-surface border text-[10px] font-semibold">${preset}</button>
+            `).join('')}</div>
           </div>
         </div>
       </section>
 
       <section class="kuri-card border rounded-2xl p-4 space-y-4">
         <h3 class="text-xs font-bold uppercase tracking-wider kuri-text-primary">Post Blocks</h3>
-        <div class="rounded-xl border p-3 space-y-3">
+        <div class="rounded-xl border p-3">
           ${renderStudioModuleSwitch('schedule', 'Schedule & deadline', modules.schedule)}
-          <div id="module-panel-schedule" class="${modules.schedule ? '' : 'hidden'} space-y-3">
-            ${renderKuriSelect('evScheduleMode', scheduleMode, [
-              { value: 'event_datetime', label: 'Event date & time' },
-              { value: 'application_deadline', label: 'Application deadline' },
-              { value: 'both', label: 'Both' },
-              { value: 'custom_text', label: 'Custom date text' },
-            ], { label: 'Schedule display mode', onchange: 'handleScheduleModeChange(this.value)' })}
-            <div id="scheduleEventDateField" class="${['event_datetime', 'both'].includes(scheduleMode) ? '' : 'hidden'}">
-              <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Event date & time</label>
-              <input id="evDateTime" type="datetime-local" value="${escapeHtml(formatDateTimeLocal(editingEvent?.eventDate || editingEvent?.dateISO))}" class="w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs font-mono" />
-            </div>
-            <div id="scheduleDeadlineField" class="${['application_deadline', 'both'].includes(scheduleMode) ? '' : 'hidden'}">
-              <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Application deadline</label>
-              <input id="evDeadline" type="datetime-local" value="${escapeHtml(formatDateTimeLocal(editingEvent?.applicationDeadline))}" class="w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs font-mono" />
-            </div>
-            <div id="scheduleCustomTextField" class="${scheduleMode === 'custom_text' ? '' : 'hidden'}">
-              <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Custom date text</label>
-              <input id="evScheduleText" type="text" maxlength="120" value="${escapeHtml(editingEvent?.scheduleText || '')}" placeholder="Rolling review, Every Friday 8:00 LT, Q1 2027" class="w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs" />
+          <div id="module-panel-schedule" class="studio-module-panel ${modules.schedule ? 'is-open' : ''}" aria-hidden="${!modules.schedule}" ${modules.schedule ? '' : 'inert'}>
+            <div class="studio-module-panel-inner">
+              <div class="space-y-3">
+                <div id="scheduleEventDateField" class="${hasCustomSchedule ? 'hidden' : ''}">
+                  <label for="evDateTime" class="block text-[11px] font-semibold kuri-text-secondary mb-1">Event date & time</label>
+                  <input id="evDateTime" type="datetime-local" value="${escapeHtml(formatDateTimeLocal(editingEvent?.eventDate || editingEvent?.dateISO))}" class="w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs font-mono" />
+                </div>
+                <label id="scheduleDeadlineToggle" class="${hasCustomSchedule ? 'hidden' : 'flex'} items-center gap-2 text-xs kuri-text-primary cursor-pointer">
+                  <input id="evIncludeDeadline" type="checkbox" ${hasDeadline ? 'checked' : ''} onchange="handleScheduleDeadlineToggle(this.checked)" class="accent-[#D20000] w-4 h-4 rounded" />
+                  <span>Also show an application deadline</span>
+                </label>
+                <div id="scheduleDeadlineField" class="${hasDeadline && !hasCustomSchedule ? '' : 'hidden'}">
+                  <label for="evDeadline" class="block text-[11px] font-semibold kuri-text-secondary mb-1">Application deadline</label>
+                  <input id="evDeadline" type="datetime-local" value="${escapeHtml(formatDateTimeLocal(editingEvent?.applicationDeadline))}" class="w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs font-mono" />
+                </div>
+                <label class="flex items-center gap-2 text-xs kuri-text-primary cursor-pointer">
+                  <input id="evCustomScheduleMode" type="checkbox" ${hasCustomSchedule ? 'checked' : ''} onchange="handleCustomScheduleModeChange(this.checked)" class="accent-[#D20000] w-4 h-4 rounded" />
+                  <span>Use custom schedule text instead</span>
+                </label>
+                <div id="scheduleCustomTextField" class="${hasCustomSchedule ? '' : 'hidden'}">
+                  <label for="evScheduleText" class="block text-[11px] font-semibold kuri-text-secondary mb-1">Custom schedule text</label>
+                  <input id="evScheduleText" type="text" maxlength="120" value="${escapeHtml(editingEvent?.scheduleText || '')}" placeholder="Rolling review, Every Friday 8:00 LT, Q1 2027" class="w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs" />
+                </div>
+              </div>
             </div>
           </div>
         </div>
 
-        <div class="rounded-xl border p-3 space-y-3">
+        <div class="rounded-xl border p-3">
           ${renderStudioModuleSwitch('location', 'Location / format', modules.location)}
-          <div id="module-panel-location" class="${modules.location ? '' : 'hidden'} space-y-3">
-            ${renderKuriSelect('evLocationMode', locationMode, [
-              { value: 'physical', label: 'Physical venue + city' },
-              { value: 'online', label: 'Online / Remote' },
-              { value: 'custom', label: 'Custom location text' },
-            ], { label: 'Location mode', onchange: 'handleLocationModeChange(this.value)' })}
-            <div id="locationPhysicalFields" class="${locationMode === 'physical' ? '' : 'hidden'} grid sm:grid-cols-2 gap-2">
-              <input id="evVenue" type="text" value="${escapeHtml(editingEvent?.venue || '')}" placeholder="Venue" class="w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs" />
-              <input id="evCity" type="text" value="${escapeHtml(editingEvent?.city || '')}" placeholder="City" class="w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs" />
-            </div>
-            <div id="locationOnlineFields" class="${locationMode === 'online' ? '' : 'hidden'} grid sm:grid-cols-2 gap-2">
-              <input id="evPlatformLabel" type="text" value="${escapeHtml(editingEvent?.platformLabel || '')}" placeholder="Platform (e.g. Zoom)" class="w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs" />
-              <input id="evLocationLink" type="url" value="${escapeHtml(editingEvent?.locationLink || '')}" placeholder="Optional meeting link" class="w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs" />
-            </div>
-            <div id="locationCustomField" class="${locationMode === 'custom' ? '' : 'hidden'}">
-              <input id="evLocationText" type="text" value="${escapeHtml(editingEvent?.locationText || '')}" placeholder="Custom location / format" class="w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs" />
+          <div id="module-panel-location" class="studio-module-panel ${modules.location ? 'is-open' : ''}" aria-hidden="${!modules.location}" ${modules.location ? '' : 'inert'}>
+            <div class="studio-module-panel-inner">
+              <div class="space-y-3">
+                <label id="locationOnlineToggleRow" class="flex items-center justify-between gap-3 cursor-pointer rounded-xl kuri-surface border px-3 py-2.5">
+                  <span class="text-xs font-semibold kuri-text-primary">Online / Remote</span>
+                  <span class="relative inline-flex items-center">
+                    <input id="evOnlineMode" type="checkbox" ${locationMode === 'online' ? 'checked' : ''} onchange="handleLocationModeChange(this.checked)" class="peer sr-only" />
+                    <span class="w-10 h-6 rounded-full bg-zinc-300 dark:bg-zinc-800 peer-checked:bg-[#D20000] transition"></span>
+                    <span class="absolute left-0.5 top-0.5 w-5 h-5 rounded-full bg-white shadow transition peer-checked:translate-x-4"></span>
+                  </span>
+                </label>
+                <label class="flex items-center gap-2 text-xs kuri-text-primary cursor-pointer">
+                  <input id="evCustomLocationMode" type="checkbox" ${locationMode === 'custom' ? 'checked' : ''} onchange="handleCustomLocationToggle(this.checked)" class="accent-[#D20000] w-4 h-4 rounded" />
+                  <span>Use custom location text instead</span>
+                </label>
+                <div id="locationPhysicalFields" class="${locationMode === 'physical' ? '' : 'hidden'} grid sm:grid-cols-2 gap-2">
+                  <input id="evVenue" type="text" value="${escapeHtml(editingEvent?.venue || '')}" placeholder="Venue" class="w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs" />
+                  <input id="evCity" type="text" value="${escapeHtml(editingEvent?.city || '')}" placeholder="City" class="w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs" />
+                </div>
+                <div id="locationOnlineFields" class="${locationMode === 'online' ? '' : 'hidden'} grid sm:grid-cols-2 gap-2">
+                  <input id="evPlatformLabel" type="text" value="${escapeHtml(editingEvent?.platformLabel || '')}" placeholder="Platform (e.g. Zoom)" class="w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs" />
+                  <input id="evLocationLink" type="url" value="${escapeHtml(editingEvent?.locationLink || '')}" placeholder="Optional meeting link" class="w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs" />
+                </div>
+                <div id="locationCustomField" class="${locationMode === 'custom' ? '' : 'hidden'}">
+                  <input id="evLocationText" type="text" value="${escapeHtml(editingEvent?.locationText || '')}" placeholder="Custom location / format" class="w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs" />
+                </div>
+              </div>
             </div>
           </div>
         </div>
 
-        <div class="rounded-xl border p-3 space-y-3">
+        <div class="rounded-xl border p-3">
           ${renderStudioModuleSwitch('capacity', 'Seats / capacity limit', modules.capacity)}
-          <div id="module-panel-capacity" class="${modules.capacity ? '' : 'hidden'}">
-            <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Maximum applicants / seats</label>
-            <input id="evCapacity" type="number" min="1" value="${escapeHtml(editingEvent?.capacity ?? '')}" placeholder="e.g. 150" class="w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs font-mono" />
-          </div>
-        </div>
-
-        <div class="rounded-xl border p-3 space-y-3">
-          ${renderStudioModuleSwitch('poster', 'Cover poster / banner', modules.poster)}
-          <div id="module-panel-poster" class="${modules.poster ? '' : 'hidden'} space-y-2">
-            <input id="evPoster" type="file" accept="image/jpeg,image/png,image/webp" onchange="handleEventPosterSelection(event)" class="w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs file:mr-3 file:rounded-lg file:border-0 file:bg-[#D20000]/10 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-[#D20000]" />
-            <p class="text-[10px] kuri-text-secondary">JPG, PNG, or WebP, up to 5 MB.</p>
-            <div id="eventPosterPreview" class="kuri-card border rounded-xl p-2.5 flex flex-col items-start gap-3 ${posterPreviewUrl ? '' : 'hidden'}">
-              <img id="evPosterPreview" src="${escapeHtml(posterPreviewUrl)}" alt="Cover preview" class="w-full max-w-sm h-auto rounded-lg object-contain" />
-              <span id="eventPosterFileName" class="text-xs kuri-text-secondary break-all">${adminState.eventPosterFile ? escapeHtml(adminState.eventPosterFile.name) : editingEvent?.posterUrl ? 'Current cover' : ''}</span>
+          <div id="module-panel-capacity" class="studio-module-panel ${modules.capacity ? 'is-open' : ''}" aria-hidden="${!modules.capacity}" ${modules.capacity ? '' : 'inert'}>
+            <div class="studio-module-panel-inner">
+              <div>
+                <label for="evCapacity" class="block text-[11px] font-semibold kuri-text-secondary mb-1">Maximum applicants / seats</label>
+                <input id="evCapacity" type="number" min="1" value="${escapeHtml(editingEvent?.capacity ?? '')}" placeholder="e.g. 150" class="w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs font-mono" />
+              </div>
             </div>
           </div>
         </div>
 
-        <div class="rounded-xl border p-3 space-y-3">
+        <div class="rounded-xl border p-3">
+          ${renderStudioModuleSwitch('poster', 'Cover poster / banner', modules.poster)}
+          <div id="module-panel-poster" class="studio-module-panel ${modules.poster ? 'is-open' : ''}" aria-hidden="${!modules.poster}" ${modules.poster ? '' : 'inert'}>
+            <div class="studio-module-panel-inner">
+              <div class="space-y-2">
+                <input id="evPoster" type="file" accept="image/jpeg,image/png,image/webp" onchange="handleEventPosterSelection(event)" class="w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs file:mr-3 file:rounded-lg file:border-0 file:bg-[#D20000]/10 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-[#D20000]" />
+                <p class="text-[10px] kuri-text-secondary">JPG, PNG, or WebP, up to 5 MB.</p>
+                <div id="eventPosterPreview" class="kuri-card border rounded-xl p-2.5 flex flex-col items-start gap-3 ${posterPreviewUrl ? '' : 'hidden'}">
+                  <img id="evPosterPreview" src="${escapeHtml(posterPreviewUrl)}" alt="Cover preview" class="w-full max-w-sm h-auto rounded-lg object-contain" />
+                  <span id="eventPosterFileName" class="text-xs kuri-text-secondary break-all">${adminState.eventPosterFile ? escapeHtml(adminState.eventPosterFile.name) : editingEvent?.posterUrl ? 'Current cover' : ''}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="rounded-xl border p-3">
           ${renderStudioModuleSwitch('communityGate', 'Telegram community gate', modules.communityGate)}
           ${renderCommunityGateBuilder(editingEvent, selectedPresetCommunityIds)}
         </div>
@@ -2357,7 +2399,7 @@ function renderOrganizerStudioEditor(editingEvent, campaignType, selectedPresetC
           </div>
           <div>
             <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Approval outcome</label>
-            ${renderKuriSelect('evPassMode', editingEvent?.passMode || (campaignType === 'recruitment' ? 'digital_badge' : 'qr_entry'), [
+            ${renderKuriSelect('evPassMode', editingEvent?.passMode || (postCampaignType === 'recruitment' ? 'digital_badge' : 'qr_entry'), [
               { value: 'qr_entry', label: 'Scannable QR entry pass' },
               { value: 'digital_badge', label: 'Digital acceptance badge' },
               { value: 'status_only', label: 'Approval notification only' },
@@ -2381,9 +2423,10 @@ function renderOrganizerStudioEditor(editingEvent, campaignType, selectedPresetC
         </div>
       </section>
 
+      <div id="organizerStudioError" role="alert" aria-live="polite" class="hidden rounded-xl border border-red-300 dark:border-red-900 bg-red-50 dark:bg-red-950/40 px-3 py-2.5 text-xs text-red-800 dark:text-red-200"></div>
       <div class="flex flex-col sm:flex-row gap-2">
         ${editingEvent ? '<button type="button" onclick="cancelEventEdit()" class="w-full sm:w-auto px-5 py-3.5 min-h-[48px] rounded-xl kuri-card border text-xs font-bold kuri-text-secondary">Cancel</button>' : ''}
-        <button type="submit" class="w-full flex-1 py-3.5 min-h-[48px] rounded-xl bg-[#D20000] hover:bg-[#B91C1C] dark:hover:bg-[#E10600] disabled:opacity-60 text-white text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-2">
+        <button id="organizerStudioSubmit" type="submit" class="w-full flex-1 py-3.5 min-h-[48px] rounded-xl bg-[#D20000] hover:bg-[#B91C1C] dark:hover:bg-[#E10600] disabled:opacity-60 text-white text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-2">
           <i data-lucide="${editingEvent ? 'save' : 'send'}" class="w-4 h-4"></i><span>${editingEvent ? 'Save Changes' : 'Publish Post'}</span>
         </button>
       </div>
@@ -3196,9 +3239,6 @@ function renderAdminApp() {
 
   enhanceAdminSelects(root);
   if (window.lucide) window.lucide.createIcons();
-  if (adminState.activeTab === 'events') {
-    handleCampaignTypeChange(document.getElementById('evCampaignType')?.value || 'event');
-  }
 }
 
 function setAdminAuthMode(mode) {
@@ -3309,31 +3349,61 @@ function switchAdminTab(tabId) {
 }
 
 function toggleStudioModule(key, enabled) {
-  document.getElementById(`module-panel-${key}`)?.classList.toggle('hidden', !enabled);
+  const panel = document.getElementById(`module-panel-${key}`);
+  const toggle = document.getElementById(`studioModule_${key}`);
+  if (!panel) return;
+  panel.classList.toggle('is-open', Boolean(enabled));
+  panel.setAttribute('aria-hidden', String(!enabled));
+  panel.inert = !enabled;
+  toggle?.setAttribute('aria-expanded', String(Boolean(enabled)));
 }
 
-function setStudioPreset(id, value, moduleKey) {
+function setStudioPreset(id, value) {
   const field = document.getElementById(id);
   if (field) field.value = value;
-  if (moduleKey) {
-    const toggle = document.getElementById(`studioModule_${moduleKey}`);
-    if (toggle && !toggle.checked) {
-      toggle.checked = true;
-      toggleStudioModule(moduleKey, true);
+  if (id === 'evBadgeText' && !adminState.editingEventId) {
+    const campaignType = getCampaignTypeFromBadge(value);
+    const cta = document.getElementById('evCtaLabel');
+    if (cta && ['Apply Now', 'Apply for Core Team', 'Submit Application'].includes(cta.value)) {
+      cta.value = campaignType === 'recruitment' ? 'Apply for Core Team' : 'Apply Now';
     }
+    setKuriSelectValue('evPassMode', campaignType === 'recruitment' ? 'digital_badge' : 'qr_entry');
   }
 }
 
-function handleScheduleModeChange(mode) {
-  document.getElementById('scheduleEventDateField')?.classList.toggle('hidden', !['event_datetime', 'both'].includes(mode));
-  document.getElementById('scheduleDeadlineField')?.classList.toggle('hidden', !['application_deadline', 'both'].includes(mode));
-  document.getElementById('scheduleCustomTextField')?.classList.toggle('hidden', mode !== 'custom_text');
+function handleScheduleDeadlineToggle(enabled) {
+  document.getElementById('scheduleDeadlineField')?.classList.toggle('hidden', !enabled);
 }
 
-function handleLocationModeChange(mode) {
-  document.getElementById('locationPhysicalFields')?.classList.toggle('hidden', mode !== 'physical');
-  document.getElementById('locationOnlineFields')?.classList.toggle('hidden', mode !== 'online');
-  document.getElementById('locationCustomField')?.classList.toggle('hidden', mode !== 'custom');
+function handleCustomScheduleModeChange(enabled) {
+  document.getElementById('scheduleEventDateField')?.classList.toggle('hidden', enabled);
+  document.getElementById('scheduleDeadlineToggle')?.classList.toggle('hidden', enabled);
+  document.getElementById('scheduleDeadlineField')?.classList.toggle(
+    'hidden',
+    enabled || !document.getElementById('evIncludeDeadline')?.checked
+  );
+  document.getElementById('scheduleCustomTextField')?.classList.toggle('hidden', !enabled);
+}
+
+function handleLocationModeChange(online) {
+  const customToggle = document.getElementById('evCustomLocationMode');
+  if (online && customToggle) customToggle.checked = false;
+  updateLocationModeFields();
+}
+
+function handleCustomLocationToggle(custom) {
+  const onlineToggle = document.getElementById('evOnlineMode');
+  if (custom && onlineToggle) onlineToggle.checked = false;
+  updateLocationModeFields();
+}
+
+function updateLocationModeFields() {
+  const online = Boolean(document.getElementById('evOnlineMode')?.checked);
+  const custom = Boolean(document.getElementById('evCustomLocationMode')?.checked);
+  document.getElementById('locationOnlineToggleRow')?.classList.toggle('hidden', custom);
+  document.getElementById('locationPhysicalFields')?.classList.toggle('hidden', online || custom);
+  document.getElementById('locationOnlineFields')?.classList.toggle('hidden', !online || custom);
+  document.getElementById('locationCustomField')?.classList.toggle('hidden', !custom);
 }
 
 function addCustomInfoBlock() {
@@ -3558,8 +3628,7 @@ function applyFormPreset(preset) {
       question('GitHub / Portfolio Link', 'short_text', [], false),
       question('Why do you want to join?', 'long_text'),
     ];
-    setKuriSelectValue('evCampaignType', 'recruitment');
-    handleCampaignTypeChange('recruitment');
+    setStudioPreset('evBadgeText', 'Core Team');
   } else if (preset === 'hackathon') {
     adminState.customFormQuestions = [
       question('Team Name', 'short_text'),
@@ -3567,24 +3636,9 @@ function applyFormPreset(preset) {
       question('Primary Tech Stack', 'multi_select', ['Web', 'Mobile', 'AI / ML', 'Cloud', 'IoT', 'Other']),
       question('Project Idea Summary', 'long_text'),
     ];
-    setKuriSelectValue('evCampaignType', 'hackathon');
-    handleCampaignTypeChange('hackathon');
+    setStudioPreset('evBadgeText', 'Hackathon');
   }
   refreshCustomFormQuestions();
-}
-
-function handleCampaignTypeChange(campaignType) {
-  const cta = document.getElementById('evCtaLabel');
-  if (cta && !adminState.editingEventId) {
-    cta.value = campaignType === 'recruitment'
-      ? 'Apply for Core Team'
-      : campaignType === 'custom'
-        ? 'Submit Application'
-        : 'Apply Now';
-  }
-  if (!adminState.editingEventId) {
-    setKuriSelectValue('evPassMode', campaignType === 'recruitment' ? 'digital_badge' : 'qr_entry');
-  }
 }
 
 function releaseEventPosterPreview() {
@@ -3712,20 +3766,30 @@ function buildOrganizerEventDraft(editingEvent) {
     ])
   );
   const fieldValue = (id) => document.getElementById(id)?.value.trim() || '';
-  const campaignType = document.getElementById('evCampaignType')?.value || 'custom';
-  const scheduleMode = modules.schedule ? fieldValue('evScheduleMode') : null;
-  const eventDateInput = modules.schedule && ['event_datetime', 'both'].includes(scheduleMode)
-    ? fieldValue('evDateTime')
-    : '';
-  const deadlineInput = modules.schedule && ['application_deadline', 'both'].includes(scheduleMode)
-    ? fieldValue('evDeadline')
-    : '';
-  const customScheduleText = modules.schedule && scheduleMode === 'custom_text'
-    ? fieldValue('evScheduleText')
-    : '';
+  const badgeText = fieldValue('evBadgeText') || null;
+  const category = fieldValue('evCategory') || null;
+  modules.badge = Boolean(badgeText);
+  modules.category = Boolean(category);
+  const campaignType = getCampaignTypeFromBadge(badgeText);
+  const customSchedule = modules.schedule && Boolean(document.getElementById('evCustomScheduleMode')?.checked);
+  const includeDeadline = modules.schedule
+    && !customSchedule
+    && Boolean(document.getElementById('evIncludeDeadline')?.checked);
+  const scheduleMode = !modules.schedule
+    ? null
+    : customSchedule
+      ? 'custom_text'
+      : includeDeadline
+        ? fieldValue('evDateTime') ? 'both' : 'application_deadline'
+        : 'event_datetime';
+  const eventDateInput = modules.schedule && !customSchedule ? fieldValue('evDateTime') : '';
+  const deadlineInput = includeDeadline ? fieldValue('evDeadline') : '';
+  const customScheduleText = customSchedule ? fieldValue('evScheduleText') : '';
   const eventDate = eventDateInput ? new Date(eventDateInput).toISOString() : null;
   const applicationDeadline = deadlineInput ? new Date(deadlineInput).toISOString() : null;
-  const locationMode = modules.location ? fieldValue('evLocationMode') : null;
+  const customLocation = modules.location && Boolean(document.getElementById('evCustomLocationMode')?.checked);
+  const onlineLocation = modules.location && !customLocation && Boolean(document.getElementById('evOnlineMode')?.checked);
+  const locationMode = !modules.location ? null : customLocation ? 'custom' : onlineLocation ? 'online' : 'physical';
   const venue = modules.location && locationMode === 'physical' ? fieldValue('evVenue') : '';
   const city = modules.location && locationMode === 'physical' ? fieldValue('evCity') : '';
   const platformLabel = modules.location && locationMode === 'online' ? fieldValue('evPlatformLabel') : '';
@@ -3738,8 +3802,6 @@ function buildOrganizerEventDraft(editingEvent) {
       : [venue, city].filter(Boolean).join(', ');
   const capacityInput = modules.capacity ? fieldValue('evCapacity') : '';
   const capacity = capacityInput ? Number(capacityInput) : null;
-  const category = modules.category ? fieldValue('evCategory') || null : null;
-  const badgeText = modules.badge ? fieldValue('evBadgeText') || null : null;
   const selectedPresets = modules.communityGate
     ? Array.from(document.querySelectorAll('input[name="presetCommunity"]:checked'))
       .map((checkbox) => PRESET_COMMUNITIES.find((community) => community.id === checkbox.value))
@@ -3916,50 +3978,49 @@ async function handlePublishEvent(e) {
     return;
   }
 
-  const submitButton = e.currentTarget.querySelector('button[type="submit"]');
+  const form = e.currentTarget;
+  const errorBanner = form.querySelector('#organizerStudioError');
+  const submitButton = form.querySelector('#organizerStudioSubmit');
   const originalButtonHtml = submitButton?.innerHTML;
-  if (submitButton) {
-    submitButton.disabled = true;
-    submitButton.textContent = adminState.editingEventId ? 'Saving changes...' : 'Publishing...';
-  }
+  const setError = (message) => {
+    if (!errorBanner) return;
+    errorBanner.textContent = message;
+    errorBanner.classList.remove('hidden');
+    errorBanner.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
+  errorBanner?.classList.add('hidden');
 
   const editingEvent = adminState.editingEventId
     ? getEvents().find((event) => event.id === adminState.editingEventId)
     : null;
   if (adminState.editingEventId && !editingEvent) {
-    if (submitButton) {
-      submitButton.disabled = false;
-      if (originalButtonHtml !== undefined) submitButton.innerHTML = originalButtonHtml;
-    }
-    showToast('This event could not be found. Refresh the console and try again.', 'adminToast', 'adminToastText');
+    setError('This event could not be found. Refresh the console and try again.');
     return;
   }
   if (editingEvent && adminState.auth.role !== 'SUPER_ADMIN' && editingEvent.organizerId !== adminState.auth.id) {
-    if (submitButton) {
-      submitButton.disabled = false;
-      if (originalButtonHtml !== undefined) submitButton.innerHTML = originalButtonHtml;
-    }
-    showToast('You can only edit events published by your account.', 'adminToast', 'adminToastText');
+    setError('You can only edit events published by your account.');
     return;
   }
 
-  const draft = buildOrganizerEventDraft(editingEvent);
-  if (!draft.title) {
-    if (submitButton) {
-      submitButton.disabled = false;
-      if (originalButtonHtml !== undefined) submitButton.innerHTML = originalButtonHtml;
-    }
-    showToast('Add a title before publishing.', 'adminToast', 'adminToastText');
-    document.getElementById('evTitle')?.focus();
-    return;
+  if (submitButton) {
+    submitButton.disabled = true;
+    submitButton.innerHTML = `<i data-lucide="loader-circle" class="w-4 h-4 animate-spin"></i><span>${adminState.editingEventId ? 'Saving changes...' : 'Publishing...'}</span>`;
+    window.lucide?.createIcons?.();
   }
-  draft.customQuestions = draft.customQuestions.filter((question) =>
-    question.label && (!['select', 'multi_select'].includes(question.type) || question.options.length)
-  );
-  draft.customSections = draft.customSections.filter((section) => section.title.trim() && section.content.trim());
+
   let uploadedPoster = null;
   let posterCleanupPath = null;
+  let draft;
   try {
+    draft = buildOrganizerEventDraft(editingEvent);
+    if (!draft.title) {
+      document.getElementById('evTitle')?.focus();
+      throw new Error('Add a title before publishing.');
+    }
+    draft.customQuestions = draft.customQuestions.filter((question) =>
+      question.label && (!['select', 'multi_select'].includes(question.type) || question.options.length)
+    );
+    draft.customSections = draft.customSections.filter((section) => section.title.trim() && section.content.trim());
     if (draft.enabledModules.poster && adminState.eventPosterFile) {
       uploadedPoster = await uploadEventPoster(adminState.eventPosterFile, adminState.auth.id);
     }
@@ -3986,12 +4047,13 @@ async function handlePublishEvent(e) {
         message += ` Poster cleanup also failed: ${cleanupError.message || 'unknown error'}.`;
       }
     }
-    showToast(message, 'adminToast', 'adminToastText');
+    setError(message);
+    return;
+  } finally {
     if (submitButton) {
       submitButton.disabled = false;
       if (originalButtonHtml !== undefined) submitButton.innerHTML = originalButtonHtml;
     }
-    return;
   }
 
   let cleanupWarning = '';
@@ -4007,8 +4069,8 @@ async function handlePublishEvent(e) {
   const action = editingEvent ? 'Updated' : 'Published';
   resetEventEditor();
   hapticNotification('success');
-  showToast(`${action} "${draft.title}".${cleanupWarning}`, 'adminToast', 'adminToastText');
   renderAdminApp();
+  showToast(`${action} "${draft.title}".${cleanupWarning}`, 'adminToast', 'adminToastText', 'success');
 }
 
 async function handleToggleEventStatus(eventId) {
@@ -4397,6 +4459,8 @@ Object.assign(window, {
   sharePassInvite,
   saveBuilderProfile,
   showToast,
+  toggleKuriSelect,
+  selectKuriOption,
   setAdminAuthMode,
   handleOrganizerApply,
   handleAdminLogin,
@@ -4405,11 +4469,22 @@ Object.assign(window, {
   cancelEventEdit,
   handleEventPosterSelection,
   switchAdminTab,
+  toggleStudioModule,
+  setStudioPreset,
+  handleScheduleDeadlineToggle,
+  handleCustomScheduleModeChange,
+  handleLocationModeChange,
+  handleCustomLocationToggle,
+  addCustomInfoBlock,
+  updateCustomInfoBlock,
+  moveCustomInfoBlock,
+  removeCustomInfoBlock,
+  previewOrganizerPost,
+  closeOrganizerPreview,
   addCustomCommunity,
   removeCustomCommunity,
   addCustomQuestion,
   removeCustomQuestion,
-  handleCampaignTypeChange,
   addFormQuestion,
   applyFormPreset,
   updateFormQuestion,
@@ -4429,6 +4504,13 @@ Object.assign(window, {
   setScannerEvent,
   handleScanQr,
   handleManualCheckIn,
+});
+
+window.addEventListener('storage', (event) => {
+  if (event.key !== window.KuriNewData?.STORAGE_KEYS?.EVENTS) return;
+  if (document.getElementById('landingEventsRoot')) renderLandingEvents();
+  if (document.getElementById('mainViewport') && appState.profile?.tgId) renderMiniApp();
+  if (document.getElementById('adminRoot') && adminState.auth.authenticated) renderAdminApp();
 });
 
 window.addEventListener('DOMContentLoaded', bootstrap);

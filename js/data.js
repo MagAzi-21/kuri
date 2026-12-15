@@ -174,7 +174,8 @@ async function saveEvent(eventObj) {
     events.unshift(record);
   }
 
-  const { data, error } = await requireSupabase().from('events').upsert({
+  const supabase = requireSupabase();
+  const eventRow = {
     id: record.id,
     status: record.status,
     featured: Boolean(record.featured),
@@ -196,7 +197,20 @@ async function saveEvent(eventObj) {
     cta_label: record.ctaLabel || 'Apply Now',
     applicant_count: record.applicantCount,
     payload: record,
-  }).select('id').single();
+  };
+  let { data, error } = await supabase.from('events').upsert(eventRow).select('id').single();
+  if (error?.code === 'PGRST204' || error?.code === '42703') {
+    const compatibleRow = {
+      id: record.id,
+      status: record.status,
+      featured: Boolean(record.featured),
+      organizer_id: record.organizerId,
+      date_iso: record.dateISO || record.eventDate || null,
+      applicant_count: record.applicantCount,
+      payload: record,
+    };
+    ({ data, error } = await supabase.from('events').upsert(compatibleRow).select('id').single());
+  }
   throwOnSupabaseError(error);
   if (!data) throw new Error('The event was not saved.');
   cacheEvents(events);

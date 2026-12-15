@@ -187,6 +187,37 @@ select:disabled {
   opacity: 0.6;
 }
 
+.studio-module-panel {
+  display: grid;
+  grid-template-rows: 0fr;
+  margin-top: 0;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
+  visibility: hidden;
+  transition: grid-template-rows 220ms ease, margin-top 220ms ease, opacity 180ms ease, visibility 0s linear 220ms;
+}
+
+.studio-module-panel.is-open {
+  grid-template-rows: 1fr;
+  margin-top: 0.75rem;
+  opacity: 1;
+  pointer-events: auto;
+  visibility: visible;
+  transition-delay: 0s;
+}
+
+.studio-module-panel-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .studio-module-panel {
+    transition: none;
+  }
+}
+
 .kuri-select-root {
   position: relative;
   display: block;

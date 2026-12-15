@@ -28,6 +28,10 @@ function throwOnSupabaseError(error) {
 
 function mapEventRow(row) {
   const payload = row.payload && typeof row.payload === 'object' ? row.payload : {};
+  const enabledModules = row.enabled_modules && typeof row.enabled_modules === 'object'
+    && Object.keys(row.enabled_modules).length
+    ? row.enabled_modules
+    : payload.enabledModules;
   return {
     ...payload,
     id: row.id,
@@ -40,6 +44,15 @@ function mapEventRow(row) {
       ? 'hackathon'
       : row.campaign_type || payload.campaignType || 'event',
     applicationDeadline: row.application_deadline || payload.applicationDeadline || null,
+    capacity: row.capacity ?? payload.capacity ?? null,
+    location: row.location ?? payload.location ?? payload.venue ?? null,
+    city: row.city ?? payload.city ?? null,
+    category: row.category ?? payload.category ?? null,
+    bannerUrl: row.banner_url ?? payload.bannerUrl ?? payload.posterUrl ?? null,
+    customSections: Array.isArray(row.custom_sections) && row.custom_sections.length
+      ? row.custom_sections
+      : payload.customSections || [],
+    enabledModules,
     passMode: row.pass_mode || payload.passMode || 'qr_entry',
     ctaLabel: row.cta_label || payload.ctaLabel || 'Apply Now',
     applicantCount: Number(row.applicant_count) || 0,
@@ -168,8 +181,17 @@ async function saveEvent(eventObj) {
     organizer_id: record.organizerId,
     date_iso: record.dateISO || record.eventDate || null,
     event_date: record.eventDate || record.dateISO || null,
-    campaign_type: record.campaignType || 'event',
+    campaign_type: record.campaignType || null,
     application_deadline: record.applicationDeadline || null,
+    capacity: record.capacity ?? null,
+    location: record.location || null,
+    city: record.city || null,
+    category: record.category || null,
+    banner_url: record.bannerUrl || record.posterUrl || null,
+    custom_sections: Array.isArray(record.customSections) ? record.customSections : [],
+    enabled_modules: record.enabledModules && typeof record.enabledModules === 'object'
+      ? record.enabledModules
+      : {},
     pass_mode: record.passMode || 'qr_entry',
     cta_label: record.ctaLabel || 'Apply Now',
     applicant_count: record.applicantCount,
@@ -413,7 +435,7 @@ async function notifyApprovedApplicant(passId) {
   });
   const result = await response.json();
   if (!response.ok) {
-    throw new Error(result.error || 'The pass was approved, but its Telegram notification could not be sent.');
+    throw new Error(result.error || 'The application was approved, but its Telegram notification could not be sent.');
   }
 }
 
@@ -425,8 +447,14 @@ async function updateApplicationStatus(passId, status) {
   const client = requireSupabase();
   let data;
   if (status === 'APPROVED') {
-    for (let attempt = 0; attempt < 5; attempt++) {
-      const passCode = generateApplicationPassCode();
+    const application = getApplications().find((item) => item.passId === passId);
+    const event = application
+      ? getEvents().find((item) => item.id === application.eventId)
+      : null;
+    const statusOnly = event?.passMode === 'status_only';
+    const attempts = statusOnly ? 1 : 5;
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      const passCode = statusOnly ? null : generateApplicationPassCode();
       const result = await client
         .from('applications')
         .update({ status: 'APPROVED', pass_code: passCode })
@@ -464,7 +492,7 @@ async function updateApplicationStatus(passId, status) {
     try {
       await notifyApprovedApplicant(passId);
     } catch (error) {
-      throw new Error(`Application approved and pass generated, but Telegram notification failed: ${error.message}`);
+      throw new Error(`Application approved, but Telegram notification failed: ${error.message}`);
     }
   }
   return updated;
@@ -582,7 +610,7 @@ function saveUserVerified(tgId, verifiedMap) {
 async function initializePublicData() {
   const { data, error } = await requireSupabase()
     .from('events')
-    .select('id,status,featured,organizer_id,date_iso,event_date,campaign_type,application_deadline,pass_mode,cta_label,applicant_count,payload,created_at')
+    .select('id,status,featured,organizer_id,date_iso,event_date,campaign_type,application_deadline,capacity,location,city,category,banner_url,custom_sections,enabled_modules,pass_mode,cta_label,applicant_count,payload,created_at')
     .eq('status', 'OPEN')
     .order('featured', { ascending: false })
     .order('date_iso', { ascending: true });
@@ -656,8 +684,17 @@ async function migrateLegacyLocalData(client, auth) {
       organizer_id: event.organizerId || auth.id,
       date_iso: event.dateISO || null,
       event_date: event.eventDate || event.dateISO || null,
-      campaign_type: event.campaignType || (event.type === 'run' ? 'hackathon' : 'event'),
+      campaign_type: event.campaignType || (event.type === 'run' ? 'hackathon' : null),
       application_deadline: event.applicationDeadline || null,
+      capacity: event.capacity ?? null,
+      location: event.location || event.venue || null,
+      city: event.city || null,
+      category: event.category || null,
+      banner_url: event.bannerUrl || event.posterUrl || null,
+      custom_sections: Array.isArray(event.customSections) ? event.customSections : [],
+      enabled_modules: event.enabledModules && typeof event.enabledModules === 'object'
+        ? event.enabledModules
+        : {},
       pass_mode: event.passMode || (event.campaignType === 'recruitment' ? 'digital_badge' : 'qr_entry'),
       cta_label: event.ctaLabel || 'Apply Now',
       applicant_count: 0,
@@ -725,7 +762,7 @@ async function initializeAdminData(auth) {
   await migrateLegacyLocalData(client, auth);
   let eventQuery = client
     .from('events')
-    .select('id,status,featured,organizer_id,date_iso,event_date,campaign_type,application_deadline,pass_mode,cta_label,applicant_count,payload,created_at')
+    .select('id,status,featured,organizer_id,date_iso,event_date,campaign_type,application_deadline,capacity,location,city,category,banner_url,custom_sections,enabled_modules,pass_mode,cta_label,applicant_count,payload,created_at')
     .order('created_at', { ascending: false });
   let applicationQuery = client
     .from('applications')

@@ -90,10 +90,8 @@ module.exports = async function handler(req, res) {
     if (profile.role !== "SUPER_ADMIN" && application.organizer_id !== profile.id) {
       return respond(res, 403, { error: "You cannot notify applicants for this event." });
     }
-    if (application.status !== "APPROVED"
-        || typeof application.pass_code !== "string"
-        || !PASS_CODE_PATTERN.test(application.pass_code)) {
-      return respond(res, 409, { error: "Only an approved application with an unlocked pass can be notified." });
+    if (application.status !== "APPROVED") {
+      return respond(res, 409, { error: "Only approved applications can be notified." });
     }
 
     const payload = application.payload && typeof application.payload === "object"
@@ -111,6 +109,15 @@ module.exports = async function handler(req, res) {
       : {};
     const passMode = event?.pass_mode || payload.passMode || "qr_entry";
     const campaignType = event?.campaign_type || payload.campaignType || "event";
+    const hasValidPassCode = typeof application.pass_code === "string"
+      && PASS_CODE_PATTERN.test(application.pass_code);
+    if (passMode === "status_only" ? application.pass_code !== null : !hasValidPassCode) {
+      return respond(res, 409, {
+        error: passMode === "status_only"
+          ? "Status-only approvals must not have a pass code."
+          : "Only an approved application with an unlocked pass can be notified.",
+      });
+    }
     const eventTitle = typeof payload.eventTitle === "string" && payload.eventTitle.trim()
       ? payload.eventTitle.trim()
       : "your event";
@@ -151,7 +158,7 @@ module.exports = async function handler(req, res) {
     }
     return respond(res, 200, { ok: true });
   } catch (error) {
-    console.error("[notify] Could not send approved-pass notification:", error.message);
+    console.error("[notify] Could not send approval notification:", error.message);
     return respond(res, 502, { error: error.message || "Could not notify the applicant." });
   }
 };

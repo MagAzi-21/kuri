@@ -20,9 +20,16 @@ create table if not exists public.events (
   organizer_id text not null,
   date_iso text,
   event_date timestamptz,
-  campaign_type text not null default 'event'
+  campaign_type text default 'event'
     check (campaign_type in ('event', 'recruitment', 'hackathon', 'workshop', 'custom')),
   application_deadline timestamptz,
+  capacity integer,
+  location text,
+  city text,
+  category text,
+  banner_url text,
+  custom_sections jsonb not null default '[]'::jsonb,
+  enabled_modules jsonb not null default '{}'::jsonb,
   pass_mode text not null default 'qr_entry'
     check (pass_mode in ('qr_entry', 'digital_badge', 'status_only')),
   cta_label text not null default 'Apply Now',
@@ -34,10 +41,27 @@ create table if not exists public.events (
 
 alter table public.events
   add column if not exists event_date timestamptz,
-  add column if not exists campaign_type text not null default 'event',
+  add column if not exists campaign_type text default 'event',
   add column if not exists application_deadline timestamptz,
+  add column if not exists capacity integer,
+  add column if not exists location text,
+  add column if not exists city text,
+  add column if not exists category text,
+  add column if not exists banner_url text,
+  add column if not exists custom_sections jsonb not null default '[]'::jsonb,
+  add column if not exists enabled_modules jsonb not null default '{}'::jsonb,
   add column if not exists pass_mode text not null default 'qr_entry',
   add column if not exists cta_label text not null default 'Apply Now';
+
+alter table public.events
+  alter column event_date drop not null,
+  alter column campaign_type drop not null,
+  alter column application_deadline drop not null,
+  alter column capacity drop not null,
+  alter column location drop not null,
+  alter column city drop not null,
+  alter column category drop not null,
+  alter column banner_url drop not null;
 
 alter table public.events
   drop constraint if exists events_campaign_type_check,
@@ -46,6 +70,17 @@ alter table public.events
     check (campaign_type in ('event', 'recruitment', 'hackathon', 'workshop', 'custom')),
   add constraint events_pass_mode_check
     check (pass_mode in ('qr_entry', 'digital_badge', 'status_only'));
+
+update public.events
+set capacity = (payload ->> 'capacity')::integer
+where capacity is null
+  and payload ->> 'capacity' ~ '^[0-9]+$';
+
+update public.events
+set enabled_modules = payload -> 'enabledModules'
+where enabled_modules = '{}'::jsonb
+  and jsonb_typeof(payload -> 'enabledModules') = 'object'
+  and payload -> 'enabledModules' <> '{}'::jsonb;
 
 create table if not exists public.applications (
   pass_id text primary key,
@@ -91,7 +126,8 @@ where true
 on conflict (event_id, tg_id) do nothing;
 
 alter table public.applications
-  add column if not exists pass_code text;
+  add column if not exists pass_code text,
+  alter column pass_code drop not null;
 
 alter table public.applications
   drop constraint if exists applications_status_check,
@@ -121,7 +157,11 @@ alter table public.applications
   add constraint applications_pass_state_check
     check (
       (status in ('PENDING', 'REJECTED') and pass_code is null and not checked_in)
-      or (status = 'APPROVED' and pass_code is not null and not checked_in)
+      or (
+        status = 'APPROVED'
+        and not checked_in
+        and (pass_code is null or pass_code ~ '^KURI-[A-Z0-9]{4}-[A-Z0-9]{4}$')
+      )
       or (status = 'CHECKED_IN' and pass_code is not null and checked_in)
     ),
   add constraint applications_pass_code_format_check
@@ -345,6 +385,8 @@ returns trigger
 language plpgsql
 set search_path = public, pg_temp
 as $$
+declare
+  event_pass_mode text;
 begin
   if tg_op = 'INSERT' then
     if new.status <> 'PENDING' or new.pass_code is not null then
@@ -356,7 +398,21 @@ begin
 
   if old.status = 'PENDING' then
     if new.status = 'APPROVED' then
-      if new.pass_code is null or new.pass_code !~ '^KURI-[A-Z0-9]{4}-[A-Z0-9]{4}$' then
+      select coalesce(pass_mode, 'qr_entry')
+        into event_pass_mode
+        from public.events
+        where id = new.event_id;
+      if not found then
+        raise exception 'Applications must reference an existing event'
+          using errcode = '23503';
+      end if;
+      if event_pass_mode = 'status_only' then
+        if new.pass_code is not null then
+          raise exception 'Status-only approvals cannot have a pass code'
+            using errcode = '23514';
+        end if;
+      elsif new.pass_code is null
+         or new.pass_code !~ '^KURI-[A-Z0-9]{4}-[A-Z0-9]{4}$' then
         raise exception 'Approving an application requires a valid pass code'
           using errcode = '23514';
       end if;
@@ -415,6 +471,47 @@ begin
 end;
 $$;
 
+create or replace function public.enforce_event_capacity()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  event_capacity integer;
+  current_applicants integer;
+  capacity_enabled boolean;
+begin
+  select
+    capacity,
+    applicant_count,
+    case
+      when enabled_modules ? 'capacity' then enabled_modules ->> 'capacity' = 'true'
+      else capacity is not null
+    end
+  into event_capacity, current_applicants, capacity_enabled
+  from public.events
+  where id = new.event_id
+  for update;
+
+  if not found then
+    raise exception 'Applications must reference an existing event'
+      using errcode = '23503';
+  end if;
+
+  if capacity_enabled and event_capacity is not null
+     and current_applicants >= event_capacity then
+    raise exception 'This event has reached its application capacity'
+      using errcode = '23514',
+        constraint = 'applications_event_capacity_check';
+  end if;
+
+  return new;
+end;
+$$;
+revoke all on function public.enforce_event_capacity()
+  from public, anon, authenticated;
+
 create or replace function public.guard_event_featured()
 returns trigger
 language plpgsql
@@ -462,6 +559,11 @@ drop trigger if exists applications_claim_submission_key on public.applications;
 create trigger applications_claim_submission_key
   before insert or update on public.applications
   for each row execute procedure public.claim_application_submission_key();
+
+drop trigger if exists applications_enforce_event_capacity on public.applications;
+create trigger applications_enforce_event_capacity
+  before insert on public.applications
+  for each row execute procedure public.enforce_event_capacity();
 
 drop trigger if exists applications_require_qr_entry_for_checkin on public.applications;
 create trigger applications_require_qr_entry_for_checkin

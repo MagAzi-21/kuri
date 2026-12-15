@@ -112,6 +112,75 @@ function renderEventOverview(value) {
   return `<div class="space-y-3 min-w-0 text-xs kuri-text-secondary leading-relaxed">${sections.join('')}</div>`;
 }
 
+function renderEventCustomSections(event) {
+  const sections = Array.isArray(event?.customSections) ? event.customSections : [];
+  return sections
+    .filter((section) => section && String(section.title || '').trim() && String(section.content || '').trim())
+    .map((section) => {
+      const title = escapeHtml(section.title.trim());
+      const content = String(section.content).replace(/\r\n?/g, '\n').trim();
+      const items = content.split('\n').map((item) => item.replace(/^\s*[-•]\s*/, '').trim()).filter(Boolean);
+      const body = section.format === 'bullets'
+        ? `<ul class="list-disc pl-5 space-y-1">${items.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul>`
+        : `<p class="whitespace-pre-line break-words">${escapeHtml(content)}</p>`;
+      return `<section class="space-y-1.5"><h3 class="font-bold text-[11px] uppercase tracking-wide kuri-text-primary">${title}</h3>${body}</section>`;
+    })
+    .join('');
+}
+
+function getEventScheduleLines(event) {
+  if (!getEventEnabledModules(event).schedule) return [];
+  const hasEventDate = Boolean(event.eventDate || event.dateISO || (!event.scheduleMode && event.dateDisplay && event.dateDisplay !== 'TBA'));
+  const hasDeadline = Boolean(event.applicationDeadline);
+  const mode = event.scheduleMode
+    || (hasEventDate && hasDeadline ? 'both' : hasDeadline ? 'application_deadline' : 'event_datetime');
+  const lines = [];
+  if (mode === 'custom_text') {
+    const text = event.scheduleText || (event.dateDisplay !== 'TBA' ? event.dateDisplay : '');
+    if (text) lines.push({ icon: 'calendar-days', text });
+    return lines;
+  }
+  if ((mode === 'event_datetime' || mode === 'both') && hasEventDate) {
+    const text = event.dateDisplay && event.dateDisplay !== 'TBA'
+      ? event.dateDisplay
+      : formatDateDisplay(event.eventDate || event.dateISO);
+    if (text) lines.push({ icon: 'calendar-days', text });
+  }
+  if ((mode === 'application_deadline' || mode === 'both') && hasDeadline) {
+    const deadline = new Date(event.applicationDeadline);
+    if (!Number.isNaN(deadline.getTime())) {
+      lines.push({ icon: 'clock', text: `Apply by ${deadline.toLocaleDateString()}` });
+    }
+  }
+  return lines;
+}
+
+function getEventLocationText(event) {
+  if (!getEventEnabledModules(event).location) return '';
+  const mode = event.locationMode || (event.venue || event.city ? 'physical' : event.locationText ? 'custom' : 'physical');
+  if (mode === 'online') return event.locationLabel || event.location || event.platformLabel || 'Online / Remote';
+  if (mode === 'custom') return event.locationText || event.location || '';
+  return [event.venue, event.city].filter(Boolean).join(', ') || event.location || '';
+}
+
+function renderEventMetadata(event, className = 'text-xs kuri-text-secondary') {
+  const lines = [
+    ...getEventScheduleLines(event),
+    ...(getEventLocationText(event) ? [{
+      icon: 'map-pin',
+      text: getEventLocationText(event),
+      href: event.locationMode === 'online' ? event.locationLink : null,
+    }] : []),
+  ];
+  if (!lines.length) return '';
+  return `<div class="space-y-1.5 ${className}">${lines.map((line) => `
+    <div class="flex min-w-0 items-start gap-2">
+      <i data-lucide="${line.icon}" class="w-3.5 h-3.5 text-[#D20000] shrink-0 mt-0.5"></i>
+      ${line.href && /^https?:\/\//i.test(line.href) ? `<a href="${escapeHtml(line.href)}" target="_blank" rel="noopener noreferrer" class="min-w-0 break-words underline decoration-[#D20000]/40 underline-offset-2">${escapeHtml(line.text)}</a>` : `<span class="min-w-0 break-words">${escapeHtml(line.text)}</span>`}
+    </div>
+  `).join('')}</div>`;
+}
+
 function resolveInitialTheme() {
   try {
     const saved = localStorage.getItem(THEME_STORAGE_KEY);
@@ -211,6 +280,109 @@ function getCampaignLabel(campaignType) {
     custom: 'CUSTOM APPLICATION',
   })[campaignType] || 'EVENT';
 }
+
+const DEFAULT_ENABLED_MODULES = {
+  badge: true,
+  category: false,
+  schedule: false,
+  location: false,
+  capacity: false,
+  poster: false,
+  communityGate: false,
+};
+
+function getEventEnabledModules(event) {
+  const savedModules = event?.enabledModules || event?.enabled_modules;
+  if (savedModules && typeof savedModules === 'object' && !Array.isArray(savedModules)) {
+    return { ...DEFAULT_ENABLED_MODULES, ...savedModules };
+  }
+  if (!event) return { ...DEFAULT_ENABLED_MODULES };
+
+  const eligibility = Array.isArray(event.eligibility) ? event.eligibility : [];
+  return {
+    badge: Boolean(event.badgeText || event.campaignType || event.type),
+    category: Boolean(event.category),
+    schedule: Boolean(event.eventDate || event.dateISO || event.applicationDeadline || event.dateDisplay),
+    location: Boolean(event.venue || event.city || event.location || event.locationText),
+    capacity: event.capacity !== null && event.capacity !== undefined,
+    poster: Boolean(event.posterUrl || event.bannerUrl || event.banner_url),
+    communityGate: eligibility.length > 0
+      || (Array.isArray(event.required_channels) && event.required_channels.length > 0)
+      || (Array.isArray(event.eligibility_rules) && event.eligibility_rules.length > 0),
+  };
+}
+
+function getEventBadgeText(event) {
+  return String(event?.badgeText || getCampaignLabel(event?.campaignType) || '').trim();
+}
+
+function renderKuriSelect(id, value, options, config = {}) {
+  const selected = options.find((option) => String(option.value) === String(value)) || options[0] || { value: '', label: 'Choose' };
+  const widthClass = config.widthClass || 'w-full';
+  const menuOptions = options.map((option) => `
+    <button type="button" role="option" aria-selected="${String(option.value) === String(selected.value)}"
+      data-value="${escapeHtml(option.value)}" data-label="${escapeHtml(option.label)}"
+      onclick="selectKuriOption('${escapeHtml(id)}', this)"
+      class="w-full min-h-[40px] text-left px-3 py-2 text-xs kuri-text-primary hover:bg-[#D20000]/10 dark:hover:bg-[#D20000]/20 aria-selected:bg-[#D20000]/10 aria-selected:text-[#D20000] transition">
+      ${escapeHtml(option.label)}
+    </button>
+  `).join('');
+  return `
+    <div class="kuri-select relative ${widthClass}">
+      <input type="hidden" id="${escapeHtml(id)}" ${config.name ? `name="${escapeHtml(config.name)}"` : ''}
+        value="${escapeHtml(selected.value)}" ${config.onchange ? `onchange="${config.onchange}"` : ''} />
+      <button type="button" id="${escapeHtml(id)}Button" aria-label="${escapeHtml(config.label || selected.label)}"
+        aria-haspopup="listbox" aria-expanded="false" onclick="toggleKuriSelect('${escapeHtml(id)}')"
+        class="w-full min-h-[40px] flex items-center justify-between gap-2 kuri-input border rounded-xl px-3 py-2 text-left text-xs kuri-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D20000]/40 ${config.className || ''}">
+        <span id="${escapeHtml(id)}Label" class="truncate">${escapeHtml(selected.label)}</span>
+        <i data-lucide="chevron-down" class="w-4 h-4 shrink-0 text-zinc-500"></i>
+      </button>
+      <div id="${escapeHtml(id)}Menu" role="listbox" class="hidden absolute top-full left-0 z-50 mt-1 max-h-60 w-full overflow-y-auto rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white/95 dark:bg-zinc-950/95 shadow-xl backdrop-blur-xl">
+        ${menuOptions}
+      </div>
+    </div>
+  `;
+}
+
+function toggleKuriSelect(id) {
+  const menu = document.getElementById(`${id}Menu`);
+  const button = document.getElementById(`${id}Button`);
+  if (!menu || !button) return;
+  const opening = menu.classList.contains('hidden');
+  document.querySelectorAll('.kuri-select [role="listbox"]').forEach((list) => list.classList.add('hidden'));
+  document.querySelectorAll('.kuri-select button[aria-haspopup="listbox"]').forEach((control) => control.setAttribute('aria-expanded', 'false'));
+  menu.classList.toggle('hidden', !opening);
+  button.setAttribute('aria-expanded', String(opening));
+}
+
+function selectKuriOption(id, optionButton) {
+  const input = document.getElementById(id);
+  const label = document.getElementById(`${id}Label`);
+  const menu = document.getElementById(`${id}Menu`);
+  const button = document.getElementById(`${id}Button`);
+  if (!input || !label || !menu || !button) return;
+  input.value = optionButton.dataset.value;
+  label.textContent = optionButton.dataset.label;
+  menu.querySelectorAll('[role="option"]').forEach((option) => {
+    option.setAttribute('aria-selected', String(option === optionButton));
+  });
+  menu.classList.add('hidden');
+  button.setAttribute('aria-expanded', 'false');
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+function setKuriSelectValue(id, value) {
+  const menu = document.getElementById(`${id}Menu`);
+  const option = Array.from(menu?.querySelectorAll('[role="option"]') || [])
+    .find((item) => item.dataset.value === String(value));
+  if (option) selectKuriOption(id, option);
+}
+
+document.addEventListener('click', (event) => {
+  if (event.target.closest('.kuri-select')) return;
+  document.querySelectorAll('.kuri-select [role="listbox"]').forEach((menu) => menu.classList.add('hidden'));
+  document.querySelectorAll('.kuri-select button[aria-haspopup="listbox"]').forEach((button) => button.setAttribute('aria-expanded', 'false'));
+});
 
 function getApplicationAnswerEntries(application) {
   const event = getEvents().find((item) => item.id === application.eventId);
@@ -393,6 +565,10 @@ function renderLandingEvents() {
   }
 
   const nearest = openEvents[0];
+  const nearestModules = getEventEnabledModules(nearest);
+  const nearestHasCountdown = nearestModules.schedule
+    && Boolean(nearest.dateISO || nearest.eventDate)
+    && ['event_datetime', 'both', undefined].includes(nearest.scheduleMode);
   root.innerHTML = `
     <div class="relative rounded-2xl kuri-surface border border-[#D20000]/40 p-6 sm:p-8 overflow-hidden shadow-lg">
       <div class="absolute -right-8 -top-8 w-36 h-36 bg-[#D20000]/10 dark:bg-[#C80000]/15 rounded-full blur-2xl pointer-events-none"></div>
@@ -400,19 +576,17 @@ function renderLandingEvents() {
         <div class="space-y-3">
           <div class="flex flex-wrap gap-2">
             <span class="inline-flex items-center px-2.5 py-1 rounded-full bg-[#D20000] text-white text-[10px] font-mono font-bold uppercase tracking-wider">Next Opportunity</span>
-            <span class="inline-flex items-center px-2.5 py-1 rounded-full kuri-card border text-[10px] font-mono font-bold uppercase tracking-wider kuri-text-secondary">${getCampaignLabel(nearest.campaignType)}</span>
+            ${nearestModules.badge && getEventBadgeText(nearest) ? `<span class="inline-flex items-center px-2.5 py-1 rounded-full kuri-card border text-[10px] font-mono font-bold uppercase tracking-wider kuri-text-secondary">${escapeHtml(getEventBadgeText(nearest))}</span>` : ''}
+            ${nearestModules.category && nearest.category ? `<span class="inline-flex items-center px-2.5 py-1 rounded-full kuri-card border text-[10px] font-mono font-bold uppercase tracking-wider kuri-text-secondary">${escapeHtml(nearest.category)}</span>` : ''}
           </div>
-          ${nearest.posterUrl ? `<img src="${escapeHtml(nearest.posterUrl)}" alt="${escapeHtml(nearest.title)} poster" loading="lazy" class="w-full h-auto rounded-xl object-contain border border-zinc-200 dark:border-zinc-800" />` : ''}
+          ${nearestModules.poster && (nearest.posterUrl || nearest.bannerUrl) ? `<img src="${escapeHtml(nearest.posterUrl || nearest.bannerUrl)}" alt="${escapeHtml(nearest.title)} poster" loading="lazy" class="w-full h-auto rounded-xl object-contain border border-zinc-200 dark:border-zinc-800" />` : ''}
           <h3 class="text-xl sm:text-2xl font-extrabold tracking-tight kuri-text-primary">${escapeHtml(nearest.title)}</h3>
-          <div class="text-xs sm:text-sm kuri-text-secondary leading-relaxed min-w-0">${renderEventOverview(nearest.overview)}</div>
-          <div class="flex flex-wrap gap-4 text-xs kuri-text-secondary pt-1">
-            ${nearest.dateDisplay && nearest.dateDisplay !== 'TBA' ? `<span class="inline-flex items-center gap-1.5"><i data-lucide="calendar" class="w-3.5 h-3.5 text-[#D20000]"></i> ${escapeHtml(nearest.dateDisplay)}</span>` : ''}
-            ${nearest.applicationDeadline ? `<span class="inline-flex items-center gap-1.5"><i data-lucide="clock" class="w-3.5 h-3.5 text-[#D20000]"></i> Apply by ${escapeHtml(new Date(nearest.applicationDeadline).toLocaleDateString())}</span>` : ''}
-            ${nearest.venue ? `<span class="inline-flex items-center gap-1.5"><i data-lucide="map-pin" class="w-3.5 h-3.5 text-zinc-500"></i> ${escapeHtml(nearest.venue)}</span>` : ''}
-          </div>
+          <div class="text-xs sm:text-sm kuri-text-secondary leading-relaxed min-w-0">${renderEventOverview(nearest.overview)}${renderEventCustomSections(nearest)}</div>
+          ${renderEventMetadata(nearest, 'text-xs sm:text-sm kuri-text-secondary')}
         </div>
 
         <div class="kuri-card border rounded-xl p-4 space-y-4">
+          ${nearestHasCountdown ? `
           <div class="flex items-center justify-between text-[10px] font-mono kuri-text-secondary uppercase tracking-wider">
             <span>Starts In</span>
             <span class="text-[#D20000] dark:text-[#E10600]">EAT (UTC+3)</span>
@@ -435,8 +609,9 @@ function renderLandingEvents() {
               <div class="text-[9px] text-zinc-500">SEC</div>
             </div>
           </div>
+          ` : ''}
           <a href="app.html?startapp=event_${encodeURIComponent(nearest.id)}" class="w-full py-3 rounded-xl bg-[#D20000] hover:bg-[#B91C1C] dark:hover:bg-[#E10600] text-white text-xs font-bold flex items-center justify-center gap-2 transition shadow-md shadow-red-950/30">
-            <span>${escapeHtml(nearest.ctaLabel || 'Apply Now')}</span>
+            <span>${escapeHtml(nearest.ctaLabel || 'View details')}</span>
             <i data-lucide="arrow-right" class="w-4 h-4"></i>
           </a>
         </div>
@@ -447,38 +622,34 @@ function renderLandingEvents() {
       ${openEvents
         .map((ev) => {
           const count = getEventApplicantCount(ev.id);
-          const cap = Number(ev.capacity) || 100;
-          const pct = Math.min(100, Math.round((count / cap) * 100));
+          const modules = getEventEnabledModules(ev);
+          const cap = modules.capacity && Number.isFinite(Number(ev.capacity)) && Number(ev.capacity) > 0
+            ? Number(ev.capacity)
+            : null;
+          const pct = cap ? Math.min(100, Math.round((count / cap) * 100)) : 0;
           return `
             <div class="glass-card rounded-2xl p-5 flex min-w-0 w-full flex-col justify-between space-y-4 overflow-hidden">
               <div class="space-y-3 min-w-0">
                 <div class="flex min-w-0 flex-wrap items-start justify-between gap-2">
-                  <span class="max-w-full shrink-0 px-2.5 py-0.5 rounded-md text-[10px] font-mono font-bold uppercase tracking-wider bg-[#D20000]/10 dark:bg-[#C80000]/20 text-[#D20000] dark:text-[#E10600] border border-[#D20000]/30">
-                    ${escapeHtml(ev.category)}
-                  </span>
-                  <span class="px-2 py-0.5 rounded-md kuri-surface border text-[9px] font-mono font-bold uppercase tracking-wider kuri-text-secondary">${getCampaignLabel(ev.campaignType)}</span>
-                  <span class="min-w-0 flex-1 break-words text-right text-[11px] font-mono kuri-text-secondary">${escapeHtml(ev.city || '')}</span>
+                  ${modules.badge && getEventBadgeText(ev) ? `<span class="max-w-full shrink-0 px-2.5 py-0.5 rounded-md text-[10px] font-mono font-bold uppercase tracking-wider bg-[#D20000]/10 dark:bg-[#C80000]/20 text-[#D20000] dark:text-[#E10600] border border-[#D20000]/30">${escapeHtml(getEventBadgeText(ev))}</span>` : ''}
+                  ${modules.category && ev.category ? `<span class="px-2 py-0.5 rounded-md kuri-surface border text-[9px] font-mono font-bold uppercase tracking-wider kuri-text-secondary">${escapeHtml(ev.category)}</span>` : ''}
                 </div>
                 <h3 class="min-w-0 break-words text-base font-extrabold tracking-tight kuri-text-primary leading-snug">${escapeHtml(ev.title)}</h3>
-                <div class="space-y-1.5 min-w-0 text-xs kuri-text-secondary">
-                  ${ev.dateDisplay && ev.dateDisplay !== 'TBA' ? `<div class="flex min-w-0 items-start gap-2"><i data-lucide="calendar-days" class="w-3.5 h-3.5 text-[#D20000] shrink-0 mt-0.5"></i><span class="min-w-0 break-words">${escapeHtml(ev.dateDisplay)}</span></div>` : ''}
-                  ${ev.applicationDeadline ? `<div class="flex min-w-0 items-start gap-2"><i data-lucide="clock" class="w-3.5 h-3.5 text-[#D20000] shrink-0 mt-0.5"></i><span class="min-w-0 break-words">Deadline ${escapeHtml(new Date(ev.applicationDeadline).toLocaleDateString())}</span></div>` : ''}
-                  ${ev.venue ? `<div class="flex min-w-0 items-start gap-2"><i data-lucide="map-pin" class="w-3.5 h-3.5 text-zinc-500 shrink-0 mt-0.5"></i><span class="min-w-0 break-words">${escapeHtml(ev.venue)}</span></div>` : ''}
-                </div>
+                ${modules.poster && (ev.posterUrl || ev.bannerUrl) ? `<img src="${escapeHtml(ev.posterUrl || ev.bannerUrl)}" alt="${escapeHtml(ev.title)} poster" loading="lazy" class="w-full h-auto rounded-xl object-contain border border-zinc-200 dark:border-zinc-800" />` : ''}
+                ${renderEventMetadata(ev, 'text-xs kuri-text-secondary')}
+                ${(ev.overview || (Array.isArray(ev.customSections) && ev.customSections.length)) ? `<div class="text-xs kuri-text-secondary">${renderEventOverview(ev.overview)}${renderEventCustomSections(ev)}</div>` : ''}
               </div>
 
               <div class="min-w-0 space-y-3 pt-3 border-t border-zinc-200 dark:border-zinc-800/80">
-                <div>
+                ${(ev.prizeOrPerk || cap) ? `<div>
                   <div class="flex min-w-0 items-start justify-between gap-2 text-[11px] mb-1.5">
-                    <span class="min-w-0 flex-1 break-words kuri-text-secondary">${escapeHtml(ev.prizeOrPerk || 'Verified Pass')}</span>
-                    <span class="shrink-0 font-mono kuri-text-primary">${count}/${cap}</span>
+                    ${ev.prizeOrPerk ? `<span class="min-w-0 flex-1 break-words kuri-text-secondary">${escapeHtml(ev.prizeOrPerk)}</span>` : ''}
+                    ${cap ? `<span class="shrink-0 font-mono kuri-text-primary">${count}/${cap}</span>` : ''}
                   </div>
-                  <div class="w-full h-1.5 bg-zinc-200 dark:bg-zinc-900 rounded-full overflow-hidden">
-                    <div class="h-full bg-[#D20000] rounded-full" style="width: ${pct}%"></div>
-                  </div>
-                </div>
+                  ${cap ? `<div class="w-full h-1.5 bg-zinc-200 dark:bg-zinc-900 rounded-full overflow-hidden"><div class="h-full bg-[#D20000] rounded-full" style="width: ${pct}%"></div></div>` : ''}
+                </div>` : ''}
                 <a href="app.html?startapp=event_${encodeURIComponent(ev.id)}" class="w-full min-w-0 py-2.5 rounded-xl kuri-surface hover:bg-[#D20000] hover:text-white border kuri-text-primary text-xs font-bold flex items-center justify-center gap-1.5 transition">
-                  <span class="min-w-0 break-words text-center">${escapeHtml(ev.ctaLabel || 'Apply Now')}</span>
+                  <span class="min-w-0 break-words text-center">${escapeHtml(ev.ctaLabel || 'View details')}</span>
                   <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
                 </a>
               </div>
@@ -553,7 +724,14 @@ function renderMiniAppEventsView() {
   }
 
   const featured = openEvents[0];
-  const categories = ['All', ...new Set(openEvents.map((e) => e.category).filter(Boolean))];
+  const categories = ['All', ...new Set(openEvents
+    .filter((event) => getEventEnabledModules(event).category)
+    .map((event) => event.category)
+    .filter(Boolean))];
+  const featuredModules = getEventEnabledModules(featured);
+  const featuredHasCountdown = featuredModules.schedule
+    && Boolean(featured.dateISO || featured.eventDate)
+    && ['event_datetime', 'both', undefined].includes(featured.scheduleMode);
   const filteredEvents =
     appState.selectedFilter === 'All' || !categories.includes(appState.selectedFilter)
       ? openEvents
@@ -566,16 +744,18 @@ function renderMiniAppEventsView() {
         <div class="flex items-center justify-between gap-2 mb-3">
           <div class="flex flex-wrap gap-1.5">
             <span class="inline-flex items-center px-2.5 py-1 rounded-full bg-[#D20000] text-white text-[10px] font-bold uppercase tracking-wider">Featured</span>
-            <span class="inline-flex items-center px-2.5 py-1 rounded-full kuri-card border text-[10px] font-mono font-bold uppercase tracking-wider kuri-text-secondary">${getCampaignLabel(featured.campaignType)}</span>
+            ${featuredModules.badge && getEventBadgeText(featured) ? `<span class="inline-flex items-center px-2.5 py-1 rounded-full kuri-card border text-[10px] font-mono font-bold uppercase tracking-wider kuri-text-secondary">${escapeHtml(getEventBadgeText(featured))}</span>` : ''}
+            ${featuredModules.category && featured.category ? `<span class="inline-flex items-center px-2.5 py-1 rounded-full kuri-card border text-[10px] font-mono font-bold uppercase tracking-wider kuri-text-secondary">${escapeHtml(featured.category)}</span>` : ''}
           </div>
-          <span class="text-[11px] font-mono kuri-text-secondary">${escapeHtml(featured.city || 'Ethiopia')}</span>
+          <span></span>
         </div>
 
-        ${featured.posterUrl ? `<img src="${escapeHtml(featured.posterUrl)}" alt="${escapeHtml(featured.title)} poster" loading="lazy" class="w-full h-auto rounded-xl object-contain border border-zinc-200 dark:border-zinc-800 mb-3" />` : ''}
+        ${featuredModules.poster && (featured.posterUrl || featured.bannerUrl) ? `<img src="${escapeHtml(featured.posterUrl || featured.bannerUrl)}" alt="${escapeHtml(featured.title)} poster" loading="lazy" class="w-full h-auto rounded-xl object-contain border border-zinc-200 dark:border-zinc-800 mb-3" />` : ''}
         <h1 class="min-w-0 break-words text-lg font-extrabold kuri-text-primary tracking-tight leading-snug mb-1.5">${escapeHtml(featured.title)}</h1>
-        <div class="min-w-0 mb-3.5">${renderEventOverview(featured.overview)}</div>
+        <div class="min-w-0 mb-3.5">${renderEventOverview(featured.overview)}${renderEventCustomSections(featured)}</div>
+        ${renderEventMetadata(featured, 'text-xs kuri-text-secondary mb-3.5')}
 
-        ${featured.dateDisplay && featured.dateDisplay !== 'TBA' ? `<div class="kuri-card border rounded-xl p-2.5 mb-3.5">
+        ${featuredHasCountdown ? `<div class="kuri-card border rounded-xl p-2.5 mb-3.5">
           <div class="flex items-center justify-between text-[10px] kuri-text-secondary uppercase tracking-wider font-semibold mb-1.5 px-1">
             <span>Starts In</span>
             <span class="font-mono text-[#D20000] dark:text-[#E10600]">EAT (UTC+3)</span>
@@ -601,7 +781,7 @@ function renderMiniAppEventsView() {
         </div>` : ''}
 
         <button onclick="openEventDetail('${escapeHtml(featured.id)}')" class="w-full py-3 px-4 rounded-xl bg-[#D20000] hover:bg-[#B91C1C] dark:hover:bg-[#E10600] text-white font-bold text-xs tracking-wide flex items-center justify-center gap-2 transition active:scale-[0.98] shadow-md shadow-red-950/30">
-          <span>${escapeHtml(featured.ctaLabel || 'Apply Now')}</span>
+          <span>${escapeHtml(featured.ctaLabel || 'View details')}</span>
           <i data-lucide="arrow-right" class="w-4 h-4"></i>
         </button>
       </div>
@@ -631,40 +811,34 @@ function renderMiniAppEventsView() {
         ${filteredEvents
           .map((ev) => {
             const count = getEventApplicantCount(ev.id);
-            const cap = Number(ev.capacity) || 100;
-            const pct = Math.min(100, Math.round((count / cap) * 100));
+            const modules = getEventEnabledModules(ev);
+            const cap = modules.capacity && Number.isFinite(Number(ev.capacity)) && Number(ev.capacity) > 0
+              ? Number(ev.capacity)
+              : null;
+            const pct = cap ? Math.min(100, Math.round((count / cap) * 100)) : 0;
             const alreadyApplied = appState.passes.some((p) => p.eventId === ev.id);
             return `
               <div onclick="openEventDetail('${escapeHtml(ev.id)}')" class="kuri-card min-w-0 w-full overflow-hidden border rounded-2xl p-4 cursor-pointer transition active:scale-[0.99] hover:border-[#D20000]/40">
-                ${ev.posterUrl ? `<img src="${escapeHtml(ev.posterUrl)}" alt="${escapeHtml(ev.title)} poster" loading="lazy" class="w-full h-auto rounded-xl object-contain border border-zinc-200 dark:border-zinc-800 mb-3" />` : ''}
+                ${modules.poster && (ev.posterUrl || ev.bannerUrl) ? `<img src="${escapeHtml(ev.posterUrl || ev.bannerUrl)}" alt="${escapeHtml(ev.title)} poster" loading="lazy" class="w-full h-auto rounded-xl object-contain border border-zinc-200 dark:border-zinc-800 mb-3" />` : ''}
                 <div class="flex min-w-0 flex-wrap items-start justify-between gap-2 mb-2">
-                  <span class="px-2.5 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider ${
-                    ev.type === 'run'
-                      ? 'bg-[#D20000]/10 dark:bg-[#C80000]/20 text-[#D20000] dark:text-[#E10600] border border-[#D20000]/30'
-                      : 'kuri-surface border kuri-text-secondary'
-                  }">${escapeHtml(ev.category)}</span>
-                  <span class="px-2 py-0.5 rounded-md kuri-surface border text-[9px] font-mono font-bold uppercase tracking-wider kuri-text-secondary">${getCampaignLabel(ev.campaignType)}</span>
+                  ${modules.badge && getEventBadgeText(ev) ? `<span class="px-2.5 py-0.5 rounded-md bg-[#D20000]/10 dark:bg-[#C80000]/20 text-[#D20000] dark:text-[#E10600] border border-[#D20000]/30 text-[10px] font-bold uppercase tracking-wider">${escapeHtml(getEventBadgeText(ev))}</span>` : ''}
+                  ${modules.category && ev.category ? `<span class="px-2.5 py-0.5 rounded-md kuri-surface border text-[10px] font-bold kuri-text-secondary">${escapeHtml(ev.category)}</span>` : ''}
                   ${
                     alreadyApplied
                       ? `<span class="inline-flex items-center gap-1 text-[10px] font-mono font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800/60 px-2 py-0.5 rounded-full"><i data-lucide="check-circle-2" class="w-3 h-3"></i> APPLIED</span>`
-                      : `<span class="min-w-0 flex-1 break-words text-right text-[11px] font-mono kuri-text-secondary">${escapeHtml(ev.city || '')}</span>`
+                      : ''
                   }
                 </div>
                 <h3 class="min-w-0 break-words text-[15px] font-bold kuri-text-primary leading-snug mb-2">${escapeHtml(ev.title)}</h3>
-                <div class="space-y-1.5 min-w-0 text-xs kuri-text-secondary mb-3">
-                  ${ev.dateDisplay && ev.dateDisplay !== 'TBA' ? `<div class="flex min-w-0 items-start gap-2"><i data-lucide="calendar-days" class="w-3.5 h-3.5 text-[#D20000] shrink-0 mt-0.5"></i><span class="min-w-0 break-words">${escapeHtml(ev.dateDisplay)}</span></div>` : ''}
-                  ${ev.applicationDeadline ? `<div class="flex min-w-0 items-start gap-2"><i data-lucide="clock" class="w-3.5 h-3.5 text-[#D20000] shrink-0 mt-0.5"></i><span class="min-w-0 break-words">Deadline ${escapeHtml(new Date(ev.applicationDeadline).toLocaleDateString())}</span></div>` : ''}
-                  ${ev.venue ? `<div class="flex min-w-0 items-start gap-2"><i data-lucide="map-pin" class="w-3.5 h-3.5 text-zinc-500 shrink-0 mt-0.5"></i><span class="min-w-0 break-words">${escapeHtml(ev.venue)}</span></div>` : ''}
-                </div>
-                <div class="min-w-0 pt-2.5 border-t border-zinc-200 dark:border-zinc-800/80">
+                ${renderEventMetadata(ev, 'text-xs kuri-text-secondary mb-3')}
+                ${(ev.overview || (Array.isArray(ev.customSections) && ev.customSections.length)) ? `<div class="text-xs kuri-text-secondary mb-3">${renderEventOverview(ev.overview)}${renderEventCustomSections(ev)}</div>` : ''}
+                ${(ev.prizeOrPerk || cap) ? `<div class="min-w-0 pt-2.5 border-t border-zinc-200 dark:border-zinc-800/80">
                   <div class="flex min-w-0 items-start justify-between gap-2 text-[11px] mb-1.5">
-                    <span class="min-w-0 flex-1 break-words kuri-text-secondary font-medium">${escapeHtml(ev.prizeOrPerk || 'Verified Pass')}</span>
-                    <span class="shrink-0 font-mono kuri-text-primary">${count}/${cap}</span>
+                    ${ev.prizeOrPerk ? `<span class="min-w-0 flex-1 break-words kuri-text-secondary font-medium">${escapeHtml(ev.prizeOrPerk)}</span>` : ''}
+                    ${cap ? `<span class="shrink-0 font-mono kuri-text-primary">${count}/${cap}</span>` : ''}
                   </div>
-                  <div class="w-full h-1.5 bg-zinc-200 dark:bg-zinc-900 rounded-full overflow-hidden">
-                    <div class="h-full bg-[#D20000] rounded-full" style="width: ${pct}%"></div>
-                  </div>
-                </div>
+                  ${cap ? `<div class="w-full h-1.5 bg-zinc-200 dark:bg-zinc-900 rounded-full overflow-hidden"><div class="h-full bg-[#D20000] rounded-full" style="width: ${pct}%"></div></div>` : ''}
+                </div>` : ''}
               </div>
             `;
           })
@@ -693,29 +867,25 @@ function renderMiniAppRunsView() {
 
       ${runs
         .map(
-          (run) => `
+          (run) => {
+            const modules = getEventEnabledModules(run);
+            return `
         <div class="kuri-card border rounded-2xl p-4 space-y-4">
-          ${run.posterUrl ? `<img src="${escapeHtml(run.posterUrl)}" alt="${escapeHtml(run.title)} poster" loading="lazy" class="w-full h-auto rounded-xl object-contain border border-zinc-200 dark:border-zinc-800" />` : ''}
+          ${modules.poster && (run.posterUrl || run.bannerUrl) ? `<img src="${escapeHtml(run.posterUrl || run.bannerUrl)}" alt="${escapeHtml(run.title)} poster" loading="lazy" class="w-full h-auto rounded-xl object-contain border border-zinc-200 dark:border-zinc-800" />` : ''}
           <div>
-            <span class="inline-block px-2 py-0.5 rounded bg-[#D20000]/10 dark:bg-[#C80000]/20 border border-[#D20000]/30 text-[#D20000] dark:text-[#E10600] font-mono text-[10px] font-bold uppercase mb-1.5">HACKATHON / RUN • OPEN</span>
+            ${modules.badge && getEventBadgeText(run) ? `<span class="inline-block px-2 py-0.5 rounded bg-[#D20000]/10 dark:bg-[#C80000]/20 border border-[#D20000]/30 text-[#D20000] dark:text-[#E10600] font-mono text-[10px] font-bold uppercase mb-1.5">${escapeHtml(getEventBadgeText(run))}</span>` : ''}
             <h2 class="text-base font-extrabold kuri-text-primary">${escapeHtml(run.title)}</h2>
           </div>
-          <div class="grid grid-cols-2 gap-2.5">
-            <div class="kuri-surface border rounded-xl p-3">
-              <div class="text-[10px] text-zinc-500 uppercase font-semibold mb-0.5">Perks / Prize</div>
-              <div class="text-xs font-bold kuri-text-primary font-mono">${escapeHtml(run.prizeOrPerk || 'Builder Perks')}</div>
-            </div>
-            <div class="kuri-surface border rounded-xl p-3">
-              <div class="text-[10px] text-zinc-500 uppercase font-semibold mb-0.5">Date</div>
-              <div class="text-xs font-bold kuri-text-primary font-mono">${escapeHtml(run.dateDisplay)}</div>
-            </div>
-          </div>
+          ${renderEventMetadata(run, 'text-xs kuri-text-secondary')}
+          ${run.prizeOrPerk ? `<div class="text-xs kuri-text-secondary">${escapeHtml(run.prizeOrPerk)}</div>` : ''}
+          <div class="text-xs kuri-text-secondary">${renderEventOverview(run.overview)}${renderEventCustomSections(run)}</div>
           <button onclick="openEventDetail('${escapeHtml(run.id)}')" class="w-full py-3 rounded-xl bg-[#D20000] hover:bg-[#B91C1C] dark:hover:bg-[#E10600] text-white font-bold text-xs flex items-center justify-center gap-2 transition active:scale-[0.98]">
             <i data-lucide="users" class="w-4 h-4"></i>
-            <span>Form Squad &amp; Check Eligibility</span>
+            <span>${escapeHtml(run.ctaLabel || 'Open application')}</span>
           </button>
         </div>
-      `
+      `;
+          }
         )
         .join('')}
 
@@ -739,15 +909,19 @@ function renderApplicationCustomFields(event) {
     const id = escapeHtml(question.id);
     const label = escapeHtml(question.label || 'Application question');
     const name = `customAnswer_${id}`;
+    const controlId = `app_${String(question.id || '').replace(/[^a-zA-Z0-9_-]/g, '_')}`;
     const requiredLabel = question.required ? '<span class="text-[#D20000]">*</span>' : '';
     const inputClass = 'mt-1 w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none';
     let control = '';
     if (question.type === 'long_text') {
-      control = `<textarea name="${name}" maxlength="5000" rows="4" ${question.required ? 'required' : ''} class="${inputClass} resize-y"></textarea>`;
+      control = `<textarea name="${name}" maxlength="5000" rows="4" placeholder="${escapeHtml(question.placeholder || '')}" ${question.required ? 'required' : ''} class="${inputClass} resize-y"></textarea>`;
     } else if (question.type === 'number') {
-      control = `<input name="${name}" type="number" step="1" ${question.required ? 'required' : ''} class="${inputClass}" />`;
+      control = `<input name="${name}" type="number" step="1" placeholder="${escapeHtml(question.placeholder || '')}" ${question.required ? 'required' : ''} class="${inputClass}" />`;
     } else if (question.type === 'select') {
-      control = `<select name="${name}" ${question.required ? 'required' : ''} class="${inputClass}"><option value="">Choose an option</option>${(question.options || []).map((option) => `<option value="${escapeHtml(option)}">${escapeHtml(option)}</option>`).join('')}</select>`;
+      control = renderKuriSelect(controlId, '', [
+        { value: '', label: question.placeholder || 'Choose an option' },
+        ...(question.options || []).map((option) => ({ value: option, label: option })),
+      ], { name, label: question.label || 'Choose an option', className: 'mt-1' });
     } else if (question.type === 'multi_select') {
       control = `<div class="mt-2 flex flex-wrap gap-2">${(question.options || []).map((option, index) => `
         <label class="inline-flex items-center gap-2 rounded-full kuri-card border px-3 py-2 text-xs kuri-text-primary cursor-pointer">
@@ -755,11 +929,62 @@ function renderApplicationCustomFields(event) {
           <span>${escapeHtml(option)}</span>
         </label>
       `).join('')}</div>`;
+    } else if (question.type === 'url' || question.type === 'file_link') {
+      control = `<input name="${name}" type="url" maxlength="1000" placeholder="${escapeHtml(question.placeholder || 'https://')}" ${question.required ? 'required' : ''} class="${inputClass}" />`;
     } else {
-      control = `<input name="${name}" type="text" maxlength="500" ${question.required ? 'required' : ''} class="${inputClass}" />`;
+      control = `<input name="${name}" type="text" maxlength="500" placeholder="${escapeHtml(question.placeholder || '')}" ${question.required ? 'required' : ''} class="${inputClass}" />`;
     }
-    return `<div><label class="block text-[11px] font-semibold kuri-text-secondary">${label} ${requiredLabel}</label>${control}</div>`;
+    return `<div><label class="block text-[11px] font-semibold kuri-text-secondary">${label} ${requiredLabel}</label>${question.helperText ? `<p class="text-[10px] kuri-text-secondary mt-1">${escapeHtml(question.helperText)}</p>` : ''}${control}</div>`;
   }).join('');
+}
+
+function getEventEligibilityRequirements(event) {
+  if (!getEventEnabledModules(event).communityGate) {
+    return { channels: [], rules: [], items: [] };
+  }
+  const legacyEligibility = Array.isArray(event.eligibility) ? event.eligibility : [];
+  const normalizeRequirement = (requirement, type) => {
+    const item = requirement && typeof requirement === 'object'
+      ? requirement
+      : { id: String(requirement), label: String(requirement) };
+    const channelHandle = item.channelHandle
+      || item.channel_handle
+      || item.handle
+      || (typeof requirement === 'string' && requirement.startsWith('@') ? requirement : undefined);
+    const id = item.id
+      || item.channelId
+      || item.channel_id
+      || item.chatId
+      || item.chat_id
+      || item.channel
+      || item.key
+      || item.value
+      || channelHandle;
+    return {
+      ...item,
+      id: id === undefined || id === null ? '' : String(id),
+      label: item.label || channelHandle || String(id || ''),
+      channelHandle,
+      type,
+    };
+  };
+  const channels = (Array.isArray(event.required_channels)
+    ? event.required_channels
+    : legacyEligibility.filter((rule) => rule.type === 'channel'))
+    .map((channel) => normalizeRequirement(channel, 'channel'));
+  const rules = (Array.isArray(event.eligibility_rules)
+    ? event.eligibility_rules
+    : legacyEligibility.filter((rule) => rule.type !== 'channel'))
+    .map((rule) => normalizeRequirement(rule, 'toggle'));
+
+  return { channels, rules, items: [...channels, ...rules] };
+}
+
+function isEligibilityChannelVerified(channel) {
+  const verifiedChannels = appState.verifiedChannels;
+  return verifiedChannels instanceof Set
+    ? verifiedChannels.has(channel.id)
+    : Boolean(verifiedChannels[channel.id]);
 }
 
 function renderMiniAppEventDetailView(eventId) {
@@ -769,26 +994,23 @@ function renderMiniAppEventDetailView(eventId) {
   }
 
   const existingPass = appState.passes.find((p) => p.eventId === eventId);
+  const existingPassMode = existingPass?.passMode || ev.passMode || 'qr_entry';
   const existingPassUnlocked = existingPass
-    && ['APPROVED', 'CHECKED_IN'].includes(existingPass.status)
-    && typeof existingPass.passCode === 'string'
-    && existingPass.passCode.trim().length > 0;
-  const eligibilityList = Array.isArray(ev.eligibility) ? ev.eligibility : [];
-  const allPassed = eligibilityList.every((rule) => {
-    if (rule.type === 'channel') return Boolean(appState.verifiedChannels[rule.id]);
-    return Boolean(appState.eligibilityChecks[rule.id]);
-  });
+    && (existingPassMode === 'status_only' && existingPass.status === 'APPROVED'
+      || ['APPROVED', 'CHECKED_IN'].includes(existingPass.status)
+        && typeof existingPass.passCode === 'string'
+        && existingPass.passCode.trim().length > 0);
+  const eligibilityRequirements = getEventEligibilityRequirements(ev);
+  const { channels, rules } = eligibilityRequirements;
+  const hasEligibilityRequirements = channels.length > 0 || rules.length > 0;
+  const modules = getEventEnabledModules(ev);
+  const allPassed = channels.every(isEligibilityChannelVerified)
+    && rules.every((rule) => Boolean(appState.eligibilityChecks[rule.id]));
+  if (!hasEligibilityRequirements) appState.eligibilityUnlocked = true;
 
   const count = getEventApplicantCount(ev.id);
-  const cap = Number(ev.capacity) || 100;
+  const cap = modules.capacity && Number.isFinite(Number(ev.capacity)) && Number(ev.capacity) > 0 ? Number(ev.capacity) : null;
   const roles = ['Frontend', 'Backend / Cloud', 'AI / ML', 'UI/UX', 'Product'];
-  const campaignLabel = {
-    event: 'EVENT',
-    recruitment: 'CORE TEAM RECRUITMENT',
-    hackathon: 'HACKATHON',
-    workshop: 'WORKSHOP',
-    custom: 'CUSTOM APPLICATION',
-  }[ev.campaignType || 'event'] || 'EVENT';
 
   return `
     <div class="space-y-4 fade-in">
@@ -799,19 +1021,17 @@ function renderMiniAppEventDetailView(eventId) {
 
       <div class="kuri-card min-w-0 overflow-hidden border rounded-2xl p-4 space-y-3">
         <div class="flex min-w-0 flex-wrap items-start justify-between gap-2">
-          <span class="px-2.5 py-0.5 rounded-md bg-[#D20000]/10 dark:bg-[#C80000]/20 border border-[#D20000]/30 text-[#D20000] dark:text-[#E10600] text-[10px] font-bold uppercase tracking-wider">${escapeHtml(ev.category)}</span>
-          <span class="px-2.5 py-0.5 rounded-md kuri-surface border text-[10px] font-mono font-bold uppercase tracking-wider kuri-text-secondary">${campaignLabel}</span>
-          <span class="text-[11px] font-mono kuri-text-secondary">${count}/${cap} Registered</span>
+          <div class="flex flex-wrap gap-1.5">
+            ${modules.badge && getEventBadgeText(ev) ? `<span class="px-2.5 py-0.5 rounded-md bg-[#D20000]/10 dark:bg-[#C80000]/20 border border-[#D20000]/30 text-[#D20000] dark:text-[#E10600] text-[10px] font-bold uppercase tracking-wider">${escapeHtml(getEventBadgeText(ev))}</span>` : ''}
+            ${modules.category && ev.category ? `<span class="px-2.5 py-0.5 rounded-md kuri-surface border text-[10px] font-mono font-bold uppercase tracking-wider kuri-text-secondary">${escapeHtml(ev.category)}</span>` : ''}
+          </div>
+          ${cap ? `<span class="text-[11px] font-mono kuri-text-secondary">${count}/${cap} Registered</span>` : ''}
         </div>
-        ${ev.posterUrl ? `<img src="${escapeHtml(ev.posterUrl)}" alt="${escapeHtml(ev.title)} poster" loading="lazy" class="w-full h-auto rounded-xl object-contain border border-zinc-200 dark:border-zinc-800" />` : ''}
+        ${modules.poster && (ev.posterUrl || ev.bannerUrl) ? `<img src="${escapeHtml(ev.posterUrl || ev.bannerUrl)}" alt="${escapeHtml(ev.title)} poster" loading="lazy" class="w-full h-auto rounded-xl object-contain border border-zinc-200 dark:border-zinc-800" />` : ''}
         <h1 class="min-w-0 break-words text-lg font-extrabold kuri-text-primary leading-snug">${escapeHtml(ev.title)}</h1>
-        <div class="min-w-0 text-xs kuri-text-secondary leading-relaxed">${renderEventOverview(ev.overview)}</div>
-        <div class="min-w-0 pt-2 border-t border-zinc-200 dark:border-zinc-800 space-y-2 text-xs">
-          ${ev.dateDisplay && ev.dateDisplay !== 'TBA' ? `<div class="flex min-w-0 items-start gap-2.5 kuri-text-secondary"><i data-lucide="calendar" class="w-4 h-4 text-[#D20000] shrink-0 mt-0.5"></i><span class="min-w-0 break-words">${escapeHtml(ev.dateDisplay)}</span></div>` : ''}
-          ${ev.applicationDeadline ? `<div class="flex min-w-0 items-start gap-2.5 kuri-text-secondary"><i data-lucide="clock" class="w-4 h-4 text-[#D20000] shrink-0 mt-0.5"></i><span class="min-w-0 break-words">Apply by ${escapeHtml(new Date(ev.applicationDeadline).toLocaleString())}</span></div>` : ''}
-          ${ev.venue ? `<div class="flex min-w-0 items-start gap-2.5 kuri-text-secondary"><i data-lucide="map-pin" class="w-4 h-4 text-[#D20000] shrink-0 mt-0.5"></i><span class="min-w-0 break-words">${escapeHtml(ev.venue)}</span></div>` : ''}
-          <div class="flex min-w-0 items-start gap-2.5 kuri-text-secondary"><i data-lucide="award" class="w-4 h-4 text-[#D20000] shrink-0 mt-0.5"></i><span class="min-w-0 break-words">${escapeHtml(ev.prizeOrPerk || 'Verified Pass')}</span></div>
-        </div>
+        <div class="min-w-0 space-y-3 text-xs kuri-text-secondary leading-relaxed">${renderEventOverview(ev.overview)}${renderEventCustomSections(ev)}</div>
+        ${renderEventMetadata(ev, 'text-xs kuri-text-secondary')}
+        ${ev.prizeOrPerk ? `<div class="flex items-start gap-2.5 border-t border-zinc-200 dark:border-zinc-800 pt-2 text-xs kuri-text-secondary"><i data-lucide="award" class="w-4 h-4 text-[#D20000] shrink-0"></i><span>${escapeHtml(ev.prizeOrPerk)}</span></div>` : ''}
       </div>
 
       ${
@@ -822,13 +1042,16 @@ function renderMiniAppEventDetailView(eventId) {
             <i data-lucide="${existingPass.status === 'REJECTED' ? 'circle-x' : 'clock-3'}" class="w-5 h-5 ${existingPass.status === 'REJECTED' ? 'text-red-600 dark:text-red-400' : 'text-amber-600 dark:text-amber-400'} shrink-0"></i>
             <div>
               <div class="text-sm font-bold kuri-text-primary">${existingPass.status === 'REJECTED' ? 'Application Not Approved' : existingPassUnlocked ? 'Application Approved' : 'Application Under Review'}</div>
-              <div class="text-xs kuri-text-secondary">${existingPass.status === 'REJECTED' ? 'This application was not approved by the organizer.' : existingPassUnlocked ? 'Your entry pass is available in My Pass.' : 'Your QR entry pass will unlock once the organizer approves your application.'}</div>
+              <div class="text-xs kuri-text-secondary">${existingPass.status === 'REJECTED' ? 'This application was not approved by the organizer.' : existingPassUnlocked && existingPassMode === 'status_only' ? 'Your application approval is available in My Pass.' : existingPassUnlocked ? 'Your entry pass is available in My Pass.' : existingPassMode === 'status_only' ? 'Your application status will update after organizer review.' : 'Your QR entry pass will unlock once the organizer approves your application.'}</div>
             </div>
           </div>
           <button onclick="switchTab('passes')" class="w-full py-2.5 rounded-xl kuri-card border kuri-text-primary font-bold text-xs transition hover:opacity-85">View Application in My Pass</button>
         </div>
       `
           : `
+        ${
+          hasEligibilityRequirements
+            ? `
         <div class="kuri-surface border ${allPassed ? 'border-emerald-500/60 dark:border-emerald-800/70' : ''} rounded-2xl p-4 space-y-3.5 transition">
           <div class="flex items-center justify-between">
             <div class="flex items-center gap-2">
@@ -844,18 +1067,16 @@ function renderMiniAppEventDetailView(eventId) {
 
           <div class="space-y-2.5">
             ${
-              eligibilityList.length === 0
-                ? `<div class="text-xs text-zinc-500 py-1">No extra prerequisites required for this event.</div>`
-                : eligibilityList
-                    .map((rule) => {
-                      if (rule.type === 'channel') {
-                        const isVerified = Boolean(appState.verifiedChannels[rule.id]);
-                        const isVerifying = Boolean(appState.verifyingChannels[rule.id]);
-                        const handle = rule.channelHandle || '@KuriCreatives';
-                        const url = rule.url || `https://t.me/${handle.replace(/^@/, '')}`;
+              eligibilityRequirements.items
+                .map((rule) => {
+                  if (rule.type === 'channel') {
+                    const isVerified = isEligibilityChannelVerified(rule);
+                    const isVerifying = Boolean(appState.verifyingChannels[rule.id]);
+                    const handle = rule.channelHandle || '@KuriCreatives';
+                    const url = rule.url || `https://t.me/${handle.replace(/^@/, '')}`;
 
-                        return `
-                        <div class="${isVerified ? 'bg-emerald-50/70 dark:bg-emerald-950/25 border-emerald-300 dark:border-emerald-800/70' : 'kuri-card'} border rounded-xl p-3 space-y-2.5 transition">
+                    return `
+                        <div id="eligibility-channel-${escapeHtml(rule.id)}" class="${isVerified ? 'bg-emerald-50/70 dark:bg-emerald-950/25 border-emerald-300 dark:border-emerald-800/70' : 'kuri-card'} border rounded-xl p-3 space-y-2.5 transition">
                           <div class="flex items-start justify-between gap-2">
                             <span class="text-xs kuri-text-primary leading-snug">${escapeHtml(rule.label)}</span>
                             ${
@@ -887,40 +1108,28 @@ function renderMiniAppEventDetailView(eventId) {
                           }
                         </div>
                       `;
-                      }
+                  }
 
-                      const checked = Boolean(appState.eligibilityChecks[rule.id]);
-                      return `
-                        <div onclick="toggleEligibilityRule('${escapeHtml(rule.id)}')" class="kuri-card border rounded-xl p-3 flex items-center justify-between gap-3 cursor-pointer select-none">
+                  const checked = Boolean(appState.eligibilityChecks[rule.id]);
+                  return `
+                        <div id="eligibility-rule-${escapeHtml(rule.id)}" onclick="toggleEligibilityRule('${escapeHtml(rule.id)}')" class="kuri-card border rounded-xl p-3 flex items-center justify-between gap-3 cursor-pointer select-none">
                           <span class="text-xs kuri-text-primary leading-snug">${escapeHtml(rule.label)}</span>
                           <div class="w-10 h-6 rounded-full p-0.5 shrink-0 toggle-track ${checked ? 'bg-[#D20000]' : 'bg-zinc-300 dark:bg-zinc-800'}">
                             <div class="w-5 h-5 rounded-full bg-white shadow toggle-thumb ${checked ? 'translate-x-4' : 'translate-x-0'}"></div>
                           </div>
                         </div>
                       `;
-                    })
-                    .join('')
+                })
+                .join('')
             }
           </div>
-
-          ${
-            !appState.eligibilityUnlocked
-              ? `
-            <button onclick="unlockApplicationForm()" ${!allPassed ? 'disabled' : ''} class="w-full py-3 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition ${
-              allPassed
-                ? 'bg-[#D20000] hover:bg-[#B91C1C] dark:hover:bg-[#E10600] text-white cursor-pointer active:scale-[0.98]'
-                : 'kuri-card border text-zinc-400 dark:text-zinc-600 cursor-not-allowed'
-            }">
-              <i data-lucide="${allPassed ? 'unlock' : 'lock'}" class="w-4 h-4"></i>
-              <span>${allPassed ? 'Proceed to Application Form' : 'Verify All Communities & Checks Above'}</span>
-            </button>
-          `
-              : ''
-          }
         </div>
+          `
+            : ''
+        }
 
         ${
-          appState.eligibilityUnlocked
+          appState.eligibilityUnlocked || allPassed
             ? `
           <form onsubmit="submitApplication(event, '${escapeHtml(ev.id)}')" class="kuri-card border rounded-2xl p-4 space-y-4 fade-in">
             <div class="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 pb-3">
@@ -1043,10 +1252,13 @@ function renderMiniAppPassesView() {
 
       ${appState.passes
         .map((pass, idx) => {
+          const passCampaign = getEvents().find((event) => event.id === pass.eventId);
+          const passMode = pass.passMode || passCampaign?.passMode || 'qr_entry';
           const passUnlocked =
-            ['APPROVED', 'CHECKED_IN'].includes(pass.status)
-            && typeof pass.passCode === 'string'
-            && pass.passCode.trim().length > 0;
+            passMode === 'status_only' && pass.status === 'APPROVED'
+            || ['APPROVED', 'CHECKED_IN'].includes(pass.status)
+              && typeof pass.passCode === 'string'
+              && pass.passCode.trim().length > 0;
           if (pass.status === 'REJECTED') {
             return `
         <section class="kuri-card border border-red-200 dark:border-red-900/70 rounded-2xl p-5 space-y-3" aria-label="Application not approved">
@@ -1100,8 +1312,6 @@ function renderMiniAppPassesView() {
         </section>
       `;
           }
-      const passCampaign = getEvents().find((event) => event.id === pass.eventId);
-      const passMode = pass.passMode || passCampaign?.passMode || 'qr_entry';
       if (passMode === 'digital_badge') {
         const answers = getApplicationAnswerEntries(pass);
         const track = answers.find(({ question }) => /track|role/i.test(question.label || ''))?.value;
@@ -1400,8 +1610,9 @@ function switchTab(tabName) {
 
 function setActiveEventDetail(ev) {
   appState.activeEventId = ev.id;
-  appState.eligibilityChecks = { ...appState.verifiedChannels };
-  appState.eligibilityUnlocked = false;
+  appState.eligibilityChecks = {};
+  const { channels, rules } = getEventEligibilityRequirements(ev);
+  appState.eligibilityUnlocked = channels.length === 0 && rules.length === 0;
   appState.selectedRole = appState.profile.role || 'Backend / Cloud';
   appState.squadMode = ev.type === 'run' ? 'Create Squad' : 'Solo';
   appState.generatedSquadCode = 'KURI-' + Math.floor(100 + Math.random() * 900);
@@ -1482,7 +1693,9 @@ function openCommunityLink(url) {
 async function checkCommunityMembership(ruleId) {
   hapticImpact('light');
   const ev = getEvents().find((e) => e.id === appState.activeEventId);
-  const rule = ev?.eligibility?.find((r) => r.id === ruleId);
+  const rule = ev
+    ? getEventEligibilityRequirements(ev).channels.find((channel) => channel.id === String(ruleId))
+    : null;
   if (!rule) return;
 
   const chatId = rule.channelHandle || rule.chatId || '@KuriCreatives';
@@ -1510,7 +1723,6 @@ async function checkCommunityMembership(ruleId) {
     const data = await res.json();
     if (res.ok && data.verified === true) {
       appState.verifiedChannels[ruleId] = true;
-      appState.eligibilityChecks[ruleId] = true;
       saveUserVerified(appState.profile.tgId, appState.verifiedChannels);
       hapticNotification('success');
       showToast(`Verified ${chatId} membership`);
@@ -1574,6 +1786,30 @@ async function submitApplication(e, eventId) {
   if (existingApplication) {
     showToast('You already applied for this event. Check My Pass for updates.');
     switchTab('passes');
+    return;
+  }
+
+  const capacityEnabled = getEventEnabledModules(ev).capacity;
+  const capacity = Number(ev.capacity);
+  if (capacityEnabled && Number.isFinite(capacity) && capacity > 0
+      && getEventApplicantCount(eventId) >= capacity) {
+    showToast('This event has reached its application capacity.');
+    return;
+  }
+
+  const { channels, rules } = getEventEligibilityRequirements(ev);
+  const unverifiedChannel = channels.find((channel) => !isEligibilityChannelVerified(channel));
+  const uncheckedRule = rules.find((rule) => !Boolean(appState.eligibilityChecks[rule.id]));
+  const missingRequirement = unverifiedChannel || uncheckedRule;
+  if (missingRequirement) {
+    const requirementType = unverifiedChannel ? 'channel' : 'rule';
+    const requirementId = unverifiedChannel ? unverifiedChannel.id : uncheckedRule.id;
+    const missingElement = document.getElementById(`eligibility-${requirementType}-${requirementId}`);
+    if (missingElement) {
+      missingElement.classList.add('eligibility-missing');
+      missingElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    showToast('Complete all required eligibility checks before applying.');
     return;
   }
 
@@ -1739,6 +1975,9 @@ const adminState = {
   customCommunities: [],
   customQuestions: [...DEFAULT_CUSTOM_QUESTIONS],
   customFormQuestions: [],
+  customSections: [],
+  previewPostOpen: false,
+  previewDraft: null,
   filterOrganizerId: 'ALL',
   filterEventId: 'ALL',
   filterStatus: 'ALL',
@@ -1864,15 +2103,304 @@ function getAdminScopeData() {
   return { isSuperAdmin, visibleEvents, visibleApps };
 }
 
+function getStudioModules(event) {
+  return getEventEnabledModules(event);
+}
+
+function renderStudioModuleSwitch(key, label, enabled) {
+  const id = `studioModule_${key}`;
+  return `
+    <label for="${id}" class="flex items-center justify-between gap-3 cursor-pointer">
+      <span class="text-xs font-bold kuri-text-primary">${escapeHtml(label)}</span>
+      <span class="relative inline-flex items-center">
+        <input id="${id}" type="checkbox" ${enabled ? 'checked' : ''} onchange="toggleStudioModule('${key}', this.checked)" class="peer sr-only" />
+        <span class="w-10 h-6 rounded-full bg-zinc-300 dark:bg-zinc-800 peer-checked:bg-[#D20000] transition"></span>
+        <span class="absolute left-0.5 top-0.5 w-5 h-5 rounded-full bg-white shadow transition peer-checked:translate-x-4"></span>
+      </span>
+    </label>
+  `;
+}
+
+function renderCustomInfoBlockBuilder() {
+  if (!adminState.customSections.length) {
+    return '<p class="text-xs kuri-text-secondary">No custom sections yet. Add only the information this post needs.</p>';
+  }
+  return adminState.customSections.map((section, index) => `
+    <article class="kuri-surface border rounded-xl p-3 space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-[10px] font-mono uppercase tracking-wider kuri-text-secondary">Section ${index + 1}</span>
+        <div class="flex gap-1">
+          <button type="button" onclick="moveCustomInfoBlock(${index}, -1)" ${index === 0 ? 'disabled' : ''} class="px-2 py-1 rounded-lg border text-[10px] disabled:opacity-40">Move up</button>
+          <button type="button" onclick="moveCustomInfoBlock(${index}, 1)" ${index === adminState.customSections.length - 1 ? 'disabled' : ''} class="px-2 py-1 rounded-lg border text-[10px] disabled:opacity-40">Move down</button>
+          <button type="button" onclick="removeCustomInfoBlock(${index})" aria-label="Remove section" class="px-2 py-1 rounded-lg border border-red-300 text-red-600 text-[10px]">Remove</button>
+        </div>
+      </div>
+      <input type="text" maxlength="80" value="${escapeHtml(section.title)}" oninput="updateCustomInfoBlock(${index}, 'title', this.value)" placeholder="Section title, e.g. Agenda" class="w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs" />
+      ${renderKuriSelect(`customBlockFormat_${index}`, section.format || 'paragraph', [
+        { value: 'paragraph', label: 'Paragraphs' },
+        { value: 'bullets', label: 'Bullet points' },
+      ], { label: 'Section display style', onchange: `updateCustomInfoBlock(${index}, 'format', this.value)` })}
+      <textarea rows="4" maxlength="4000" oninput="updateCustomInfoBlock(${index}, 'content', this.value)" placeholder="${section.format === 'bullets' ? 'One bullet per line' : 'Write this section'}" class="w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs resize-y">${escapeHtml(section.content)}</textarea>
+    </article>
+  `).join('');
+}
+
+function renderCommunityGateBuilder(editingEvent, selectedPresetCommunityIds) {
+  return `
+    <div id="module-panel-communityGate" class="${getStudioModules(editingEvent).communityGate ? '' : 'hidden'} space-y-4">
+      <p class="text-[11px] kuri-text-secondary">Add channel membership checks or applicant-confirmed eligibility toggles. Turn this module off for an open public form.</p>
+      <div class="grid sm:grid-cols-2 gap-2">
+        ${PRESET_COMMUNITIES.map((community) => `
+          <label class="flex items-center gap-2.5 kuri-surface border rounded-xl px-3 py-2.5 min-h-[44px] cursor-pointer">
+            <input type="checkbox" name="presetCommunity" value="${escapeHtml(community.id)}" ${selectedPresetCommunityIds.has(community.id) ? 'checked' : ''} class="accent-[#D20000] w-4 h-4 rounded shrink-0" />
+            <span class="text-xs kuri-text-primary truncate">${escapeHtml(community.handle)}</span>
+          </label>
+        `).join('')}
+      </div>
+      <div id="customCommunityList" class="space-y-2">${renderCustomCommunityList()}</div>
+      <div class="grid grid-cols-1 sm:grid-cols-5 gap-2">
+        <input id="customCommHandle" type="text" placeholder="@custom_channel" class="sm:col-span-2 w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs font-mono" />
+        <input id="customCommUrl" type="url" placeholder="https://t.me/custom_channel" class="sm:col-span-2 w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs font-mono" />
+        <button type="button" onclick="addCustomCommunity()" class="min-h-[44px] rounded-xl kuri-surface border text-xs font-bold">+ Add channel</button>
+      </div>
+      <div class="space-y-2">
+        <div id="customEligibilityList" class="space-y-2">${renderCustomEligibilityList()}</div>
+        <div class="flex flex-col sm:flex-row gap-2">
+          <input id="newQuestionInput" type="text" placeholder="e.g. I am available every Friday" class="w-full sm:flex-1 kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs" />
+          <button type="button" onclick="addCustomQuestion()" class="min-h-[44px] px-4 rounded-xl kuri-surface border text-xs font-bold">+ Add checkbox</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderCustomCommunityList() {
+  if (!adminState.customCommunities.length) return '';
+  return adminState.customCommunities.map((community, index) => `
+    <div class="flex items-center justify-between gap-2 kuri-surface border rounded-xl px-3 py-2 text-xs">
+      <span class="min-w-0 break-all kuri-text-primary">${escapeHtml(community.handle)} <span class="text-zinc-500">${escapeHtml(community.url)}</span></span>
+      <button type="button" onclick="removeCustomCommunity(${index})" aria-label="Remove ${escapeHtml(community.handle)}" class="text-red-600 p-2 min-h-[36px] min-w-[36px] shrink-0">Remove</button>
+    </div>
+  `).join('');
+}
+
+function renderCustomEligibilityList() {
+  if (!adminState.customQuestions.length) return '<p class="text-xs kuri-text-secondary">No eligibility checkboxes added.</p>';
+  return adminState.customQuestions.map((question, index) => `
+    <div class="flex items-center justify-between gap-2 kuri-surface border rounded-xl px-3 py-2 text-xs">
+      <span class="min-w-0 break-words kuri-text-primary">${escapeHtml(question)}</span>
+      <button type="button" onclick="removeCustomQuestion(${index})" aria-label="Remove eligibility checkbox" class="text-red-600 p-2 min-h-[36px] min-w-[36px] shrink-0">Remove</button>
+    </div>
+  `).join('');
+}
+
+function renderOrganizerStudioEditor(editingEvent, campaignType, selectedPresetCommunityIds, posterPreviewUrl) {
+  const modules = getStudioModules(editingEvent);
+  const legacyHasDate = Boolean(editingEvent?.eventDate || editingEvent?.dateISO);
+  const legacyHasDeadline = Boolean(editingEvent?.applicationDeadline);
+  const scheduleMode = editingEvent?.scheduleMode
+    || (legacyHasDate && legacyHasDeadline ? 'both' : legacyHasDeadline ? 'application_deadline' : 'event_datetime');
+  const locationMode = editingEvent?.locationMode
+    || (editingEvent?.venue || editingEvent?.city ? 'physical' : editingEvent?.locationText ? 'custom' : 'physical');
+  const badgeText = editingEvent?.badgeText || (editingEvent ? getCampaignLabel(campaignType) : 'Event');
+  return `
+    <form id="organizerStudioForm" onsubmit="handlePublishEvent(event)" class="lg:col-span-7 min-w-0 w-full kuri-surface border rounded-2xl p-4 sm:p-6 space-y-5">
+      <div class="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 pb-3.5">
+        <div>
+          <div class="flex items-center gap-2">
+            <i data-lucide="${editingEvent ? 'pencil' : 'blocks'}" class="w-4 h-4 text-[#D20000]"></i>
+            <h2 class="text-sm font-extrabold uppercase tracking-wider kuri-text-primary">Organizer Studio</h2>
+          </div>
+          <p class="text-[11px] kuri-text-secondary mt-1">${editingEvent ? 'Edit the blocks shown to applicants.' : 'Build a post from only the blocks you need.'}</p>
+        </div>
+        <button type="button" onclick="previewOrganizerPost()" class="min-h-[40px] px-3 rounded-xl kuri-card border text-xs font-bold kuri-text-primary">Preview post</button>
+      </div>
+
+      <section class="kuri-card border rounded-2xl p-4 space-y-4">
+        <div>
+          <h3 class="text-xs font-bold uppercase tracking-wider kuri-text-primary">Core</h3>
+          <p class="text-[11px] kuri-text-secondary mt-1">Only the title is required to publish.</p>
+        </div>
+        <div class="grid sm:grid-cols-2 gap-3">
+          <div class="sm:col-span-2">
+            <label for="evTitle" class="block text-[11px] font-semibold kuri-text-secondary mb-1">Title <span class="text-[#D20000]">*</span></label>
+            <input id="evTitle" type="text" required maxlength="160" value="${escapeHtml(editingEvent?.title || '')}" placeholder="Give this opportunity a clear title" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs" />
+          </div>
+          <div class="sm:col-span-2">
+            ${renderKuriSelect('evCampaignType', campaignType, [
+              { value: 'event', label: 'Event' },
+              { value: 'recruitment', label: 'Core Team / Recruitment' },
+              { value: 'hackathon', label: 'Hackathon / Cohort' },
+              { value: 'workshop', label: 'Workshop' },
+              { value: 'custom', label: 'Custom Application' },
+            ], { label: 'Campaign type', onchange: 'handleCampaignTypeChange(this.value)' })}
+          </div>
+          <div class="sm:col-span-2 rounded-xl border p-3 space-y-3">
+            ${renderStudioModuleSwitch('badge', 'Show badge / tag', modules.badge)}
+            <div id="module-panel-badge" class="${modules.badge ? '' : 'hidden'} space-y-2">
+              <input id="evBadgeText" type="text" maxlength="40" value="${escapeHtml(badgeText)}" placeholder="Event, Core Team, Opportunity..." class="w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs" />
+              <div class="flex flex-wrap gap-1.5">${['Event', 'Core Team', 'Hackathon', 'Opportunity', 'Custom'].map((preset) => `
+                <button type="button" onclick="setStudioPreset('evBadgeText', '${preset}', 'badge')" class="px-2.5 py-1 rounded-full kuri-surface border text-[10px] font-semibold">${preset}</button>
+              `).join('')}</div>
+            </div>
+          </div>
+          <div class="sm:col-span-2 rounded-xl border p-3 space-y-3">
+            ${renderStudioModuleSwitch('category', 'Show category', modules.category)}
+            <div id="module-panel-category" class="${modules.category ? '' : 'hidden'} space-y-2">
+              <input id="evCategory" type="text" maxlength="48" value="${escapeHtml(editingEvent?.category || '')}" placeholder="Optional category" class="w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs" />
+              <div class="flex flex-wrap gap-1.5">${['Workshop', 'Creative Lab', 'Community', 'Technology', 'Education'].map((preset) => `
+                <button type="button" onclick="setStudioPreset('evCategory', '${preset}', 'category')" class="px-2.5 py-1 rounded-full kuri-surface border text-[10px] font-semibold">${preset}</button>
+              `).join('')}</div>
+            </div>
+          </div>
+          <div class="sm:col-span-2">
+            <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Campaign type</label>
+            <p class="text-xs kuri-text-secondary">Controls the application flow and reporting label. The public badge above is fully editable.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="kuri-card border rounded-2xl p-4 space-y-4">
+        <h3 class="text-xs font-bold uppercase tracking-wider kuri-text-primary">Post Blocks</h3>
+        <div class="rounded-xl border p-3 space-y-3">
+          ${renderStudioModuleSwitch('schedule', 'Schedule & deadline', modules.schedule)}
+          <div id="module-panel-schedule" class="${modules.schedule ? '' : 'hidden'} space-y-3">
+            ${renderKuriSelect('evScheduleMode', scheduleMode, [
+              { value: 'event_datetime', label: 'Event date & time' },
+              { value: 'application_deadline', label: 'Application deadline' },
+              { value: 'both', label: 'Both' },
+              { value: 'custom_text', label: 'Custom date text' },
+            ], { label: 'Schedule display mode', onchange: 'handleScheduleModeChange(this.value)' })}
+            <div id="scheduleEventDateField" class="${['event_datetime', 'both'].includes(scheduleMode) ? '' : 'hidden'}">
+              <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Event date & time</label>
+              <input id="evDateTime" type="datetime-local" value="${escapeHtml(formatDateTimeLocal(editingEvent?.eventDate || editingEvent?.dateISO))}" class="w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs font-mono" />
+            </div>
+            <div id="scheduleDeadlineField" class="${['application_deadline', 'both'].includes(scheduleMode) ? '' : 'hidden'}">
+              <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Application deadline</label>
+              <input id="evDeadline" type="datetime-local" value="${escapeHtml(formatDateTimeLocal(editingEvent?.applicationDeadline))}" class="w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs font-mono" />
+            </div>
+            <div id="scheduleCustomTextField" class="${scheduleMode === 'custom_text' ? '' : 'hidden'}">
+              <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Custom date text</label>
+              <input id="evScheduleText" type="text" maxlength="120" value="${escapeHtml(editingEvent?.scheduleText || '')}" placeholder="Rolling review, Every Friday 8:00 LT, Q1 2027" class="w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs" />
+            </div>
+          </div>
+        </div>
+
+        <div class="rounded-xl border p-3 space-y-3">
+          ${renderStudioModuleSwitch('location', 'Location / format', modules.location)}
+          <div id="module-panel-location" class="${modules.location ? '' : 'hidden'} space-y-3">
+            ${renderKuriSelect('evLocationMode', locationMode, [
+              { value: 'physical', label: 'Physical venue + city' },
+              { value: 'online', label: 'Online / Remote' },
+              { value: 'custom', label: 'Custom location text' },
+            ], { label: 'Location mode', onchange: 'handleLocationModeChange(this.value)' })}
+            <div id="locationPhysicalFields" class="${locationMode === 'physical' ? '' : 'hidden'} grid sm:grid-cols-2 gap-2">
+              <input id="evVenue" type="text" value="${escapeHtml(editingEvent?.venue || '')}" placeholder="Venue" class="w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs" />
+              <input id="evCity" type="text" value="${escapeHtml(editingEvent?.city || '')}" placeholder="City" class="w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs" />
+            </div>
+            <div id="locationOnlineFields" class="${locationMode === 'online' ? '' : 'hidden'} grid sm:grid-cols-2 gap-2">
+              <input id="evPlatformLabel" type="text" value="${escapeHtml(editingEvent?.platformLabel || '')}" placeholder="Platform (e.g. Zoom)" class="w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs" />
+              <input id="evLocationLink" type="url" value="${escapeHtml(editingEvent?.locationLink || '')}" placeholder="Optional meeting link" class="w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs" />
+            </div>
+            <div id="locationCustomField" class="${locationMode === 'custom' ? '' : 'hidden'}">
+              <input id="evLocationText" type="text" value="${escapeHtml(editingEvent?.locationText || '')}" placeholder="Custom location / format" class="w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs" />
+            </div>
+          </div>
+        </div>
+
+        <div class="rounded-xl border p-3 space-y-3">
+          ${renderStudioModuleSwitch('capacity', 'Seats / capacity limit', modules.capacity)}
+          <div id="module-panel-capacity" class="${modules.capacity ? '' : 'hidden'}">
+            <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Maximum applicants / seats</label>
+            <input id="evCapacity" type="number" min="1" value="${escapeHtml(editingEvent?.capacity ?? '')}" placeholder="e.g. 150" class="w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs font-mono" />
+          </div>
+        </div>
+
+        <div class="rounded-xl border p-3 space-y-3">
+          ${renderStudioModuleSwitch('poster', 'Cover poster / banner', modules.poster)}
+          <div id="module-panel-poster" class="${modules.poster ? '' : 'hidden'} space-y-2">
+            <input id="evPoster" type="file" accept="image/jpeg,image/png,image/webp" onchange="handleEventPosterSelection(event)" class="w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs file:mr-3 file:rounded-lg file:border-0 file:bg-[#D20000]/10 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-[#D20000]" />
+            <p class="text-[10px] kuri-text-secondary">JPG, PNG, or WebP, up to 5 MB.</p>
+            <div id="eventPosterPreview" class="kuri-card border rounded-xl p-2.5 flex flex-col items-start gap-3 ${posterPreviewUrl ? '' : 'hidden'}">
+              <img id="evPosterPreview" src="${escapeHtml(posterPreviewUrl)}" alt="Cover preview" class="w-full max-w-sm h-auto rounded-lg object-contain" />
+              <span id="eventPosterFileName" class="text-xs kuri-text-secondary break-all">${adminState.eventPosterFile ? escapeHtml(adminState.eventPosterFile.name) : editingEvent?.posterUrl ? 'Current cover' : ''}</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="rounded-xl border p-3 space-y-3">
+          ${renderStudioModuleSwitch('communityGate', 'Telegram community gate', modules.communityGate)}
+          ${renderCommunityGateBuilder(editingEvent, selectedPresetCommunityIds)}
+        </div>
+      </section>
+
+      <section class="kuri-card border rounded-2xl p-4 space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <div><h3 class="text-xs font-bold uppercase tracking-wider kuri-text-primary">Custom Info Blocks</h3><p class="text-[11px] kuri-text-secondary mt-1">Add unlimited paragraphs or bullet sections.</p></div>
+          <button type="button" onclick="addCustomInfoBlock()" class="min-h-[40px] px-3 rounded-xl bg-[#D20000] text-white text-xs font-bold">+ Add block</button>
+        </div>
+        <div id="customInfoBlocks" class="space-y-3">${renderCustomInfoBlockBuilder()}</div>
+      </section>
+
+      <section class="kuri-card border rounded-2xl p-4 space-y-4">
+        <div>
+          <h3 class="text-xs font-bold uppercase tracking-wider kuri-text-primary">Application & Approval</h3>
+          <p class="text-[11px] kuri-text-secondary mt-1">The application is always reviewed manually. Credentials are only issued after approval.</p>
+        </div>
+        <div class="grid sm:grid-cols-2 gap-3">
+          <div>
+            <label for="evCtaLabel" class="block text-[11px] font-semibold kuri-text-secondary mb-1">Action button text</label>
+            <input id="evCtaLabel" type="text" maxlength="40" value="${escapeHtml(editingEvent?.ctaLabel || 'Apply Now')}" placeholder="Register Now" class="w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs" />
+            <div class="flex flex-wrap gap-1.5 mt-2">${['Register Now', 'Apply for Core Team', 'Submit Pitch', 'Join Waitlist'].map((preset) => `
+              <button type="button" onclick="setStudioPreset('evCtaLabel', '${preset}')" class="px-2.5 py-1 rounded-full kuri-surface border text-[10px] font-semibold">${preset}</button>
+            `).join('')}</div>
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Approval outcome</label>
+            ${renderKuriSelect('evPassMode', editingEvent?.passMode || (campaignType === 'recruitment' ? 'digital_badge' : 'qr_entry'), [
+              { value: 'qr_entry', label: 'Scannable QR entry pass' },
+              { value: 'digital_badge', label: 'Digital acceptance badge' },
+              { value: 'status_only', label: 'Approval notification only' },
+            ], { label: 'Approval outcome' })}
+          </div>
+        </div>
+        <div>
+          <label for="evOverview" class="block text-[11px] font-semibold kuri-text-secondary mb-1">Intro / summary <span class="font-normal">(optional)</span></label>
+          <textarea id="evOverview" rows="3" maxlength="4000" placeholder="A short introduction, if needed" class="w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs resize-y">${escapeHtml(editingEvent?.overview || '')}</textarea>
+        </div>
+        <div class="space-y-3">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div><h4 class="text-xs font-bold kuri-text-primary">Custom Application Questions</h4><p class="text-[11px] kuri-text-secondary mt-1">Build the applicant form from scratch or start with a preset.</p></div>
+            <button type="button" onclick="addFormQuestion()" class="min-h-[40px] px-3 rounded-xl bg-[#D20000] text-white text-xs font-bold">+ Add question</button>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" onclick="applyFormPreset('core_team')" class="px-3 py-2 rounded-xl kuri-surface border text-[11px] font-semibold">Core Team preset</button>
+            <button type="button" onclick="applyFormPreset('hackathon')" class="px-3 py-2 rounded-xl kuri-surface border text-[11px] font-semibold">Hackathon preset</button>
+          </div>
+          <div id="customFormQuestions" class="space-y-3">${renderCustomFormQuestions()}</div>
+        </div>
+      </section>
+
+      <div class="flex flex-col sm:flex-row gap-2">
+        ${editingEvent ? '<button type="button" onclick="cancelEventEdit()" class="w-full sm:w-auto px-5 py-3.5 min-h-[48px] rounded-xl kuri-card border text-xs font-bold kuri-text-secondary">Cancel</button>' : ''}
+        <button type="submit" class="w-full flex-1 py-3.5 min-h-[48px] rounded-xl bg-[#D20000] hover:bg-[#B91C1C] dark:hover:bg-[#E10600] disabled:opacity-60 text-white text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-2">
+          <i data-lucide="${editingEvent ? 'save' : 'send'}" class="w-4 h-4"></i><span>${editingEvent ? 'Save Changes' : 'Publish Post'}</span>
+        </button>
+      </div>
+      <div id="eventPreviewRoot"></div>
+    </form>
+  `;
+}
+
 function renderAdminEventsTab(visibleEvents, isSuperAdmin) {
   const organizers = getOrganizers();
   const editingEvent = adminState.editingEventId
     ? getEvents().find((event) => event.id === adminState.editingEventId)
     : null;
-  const editingEligibility = Array.isArray(editingEvent?.eligibility) ? editingEvent.eligibility : [];
+  const editingEligibility = editingEvent ? getEventEligibilityRequirements(editingEvent).channels : [];
   const campaignType = editingEvent?.campaignType || 'event';
   const selectedPresetCommunityIds = new Set(
-    editingEligibility.filter((rule) => rule.type === 'channel').map((rule) => rule.id)
+    editingEligibility.map((channel) => channel.id)
   );
   const posterPreviewUrl = adminState.eventPosterPreviewUrl || editingEvent?.posterUrl || '';
   const events =
@@ -1882,210 +2410,7 @@ function renderAdminEventsTab(visibleEvents, isSuperAdmin) {
 
   return `
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
-      <form onsubmit="handlePublishEvent(event)" class="lg:col-span-7 min-w-0 w-full kuri-surface border rounded-2xl p-4 sm:p-6 space-y-5">
-        <div class="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 pb-3.5">
-          <div class="flex items-center gap-2">
-            <i data-lucide="${editingEvent ? 'pencil' : 'plus-circle'}" class="w-4 h-4 text-[#D20000]"></i>
-            <h2 class="text-sm font-extrabold uppercase tracking-wider kuri-text-primary">${editingEvent ? 'Edit Event' : 'Create &amp; Publish Event'}</h2>
-          </div>
-          <span class="text-[10px] font-mono text-zinc-500">${editingEvent ? 'Editing' : 'Live'}</span>
-        </div>
-
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-          <div class="sm:col-span-2">
-            <label for="evCampaignType" class="block text-[11px] font-semibold kuri-text-secondary mb-1">Campaign Type</label>
-            <select id="evCampaignType" onchange="handleCampaignTypeChange(this.value)" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none">
-              <option value="event" ${campaignType === 'event' ? 'selected' : ''}>Event</option>
-              <option value="recruitment" ${campaignType === 'recruitment' ? 'selected' : ''}>Core Team / Recruitment</option>
-              <option value="hackathon" ${campaignType === 'hackathon' ? 'selected' : ''}>Hackathon / Cohort</option>
-              <option value="workshop" ${campaignType === 'workshop' ? 'selected' : ''}>Workshop</option>
-              <option value="custom" ${campaignType === 'custom' ? 'selected' : ''}>Custom Application</option>
-            </select>
-          </div>
-
-          <div class="sm:col-span-2">
-            <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Event Title</label>
-            <input id="evTitle" type="text" required value="${escapeHtml(editingEvent?.title || '')}" placeholder="e.g. Cloud &amp; AI Builders Workshop" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none" />
-          </div>
-
-          <div>
-            <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Category</label>
-            <select id="evCategory" aria-label="Category" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none">
-              <option value="Workshop" ${editingEvent?.category === 'Workshop' ? 'selected' : ''}>Workshop</option>
-              <option value="Hackathon / Run" ${editingEvent?.category === 'Hackathon / Run' ? 'selected' : ''}>Hackathon / Run</option>
-              <option value="Creative Lab" ${editingEvent?.category === 'Creative Lab' ? 'selected' : ''}>Creative Lab</option>
-            </select>
-          </div>
-
-          <div>
-            <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Event Type</label>
-            <select id="evType" aria-label="Event Type" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none">
-              <option value="event" ${!editingEvent || editingEvent.type !== 'run' ? 'selected' : ''}>Workshop / Individual Event</option>
-              <option value="run" ${editingEvent?.type === 'run' ? 'selected' : ''}>Hackathon / Run (Squads)</option>
-            </select>
-          </div>
-
-          <div id="eventDateField">
-            <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Date &amp; Time</label>
-            <input id="evDateTime" type="datetime-local" value="${escapeHtml(formatDateTimeLocal(editingEvent?.eventDate || editingEvent?.dateISO))}" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs font-mono outline-none" />
-          </div>
-
-          <div id="applicationDeadlineField">
-            <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Application Deadline</label>
-            <input id="evDeadline" type="datetime-local" value="${escapeHtml(formatDateTimeLocal(editingEvent?.applicationDeadline))}" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs font-mono outline-none" />
-          </div>
-
-          <div>
-            <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Max Capacity</label>
-            <input id="evCapacity" type="number" min="1" value="${escapeHtml(editingEvent?.capacity ?? 150)}" required class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs font-mono outline-none" />
-          </div>
-
-          <div id="venueField">
-            <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Venue <span class="font-normal">(optional)</span></label>
-            <input id="evVenue" type="text" value="${escapeHtml(editingEvent?.venue || '')}" placeholder="e.g. Main Auditorium, Addis Ababa" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none" />
-          </div>
-
-          <div id="cityField">
-            <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">City</label>
-            <input id="evCity" type="text" value="${escapeHtml(editingEvent?.city || '')}" placeholder="e.g. Addis Ababa" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none" />
-          </div>
-
-          <div id="perksField">
-            <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Perks / Prize Pool</label>
-            <input id="evPerks" type="text" value="${escapeHtml(editingEvent?.prizeOrPerk || '')}" placeholder="e.g. Cloud Credits + Certificates" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none" />
-          </div>
-
-          <div>
-            <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Approval Mode</label>
-            <select id="evApprovalMode" aria-label="Approval Mode" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none">
-              <option value="manual" selected>Manual Organizer Review (required)</option>
-            </select>
-          </div>
-
-          <div>
-            <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Approved Pass / Credential</label>
-            <select id="evPassMode" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none">
-              <option value="qr_entry" ${(editingEvent?.passMode || (campaignType === 'recruitment' ? 'digital_badge' : 'qr_entry')) === 'qr_entry' ? 'selected' : ''}>QR Entry Pass</option>
-              <option value="digital_badge" ${(editingEvent?.passMode || (campaignType === 'recruitment' ? 'digital_badge' : 'qr_entry')) === 'digital_badge' ? 'selected' : ''}>Digital Acceptance Badge</option>
-              <option value="status_only" ${(editingEvent?.passMode || (campaignType === 'recruitment' ? 'digital_badge' : 'qr_entry')) === 'status_only' ? 'selected' : ''}>Status Confirmation Only</option>
-            </select>
-          </div>
-
-          <div>
-            <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Application Button Label</label>
-            <input id="evCtaLabel" type="text" maxlength="40" value="${escapeHtml(editingEvent?.ctaLabel || (campaignType === 'recruitment' ? 'Apply for Core Team' : 'Apply Now'))}" placeholder="Apply Now" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none" />
-          </div>
-
-          <div class="sm:col-span-2">
-            <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Overview</label>
-            <textarea id="evOverview" rows="3" placeholder="Describe the opportunity and who should apply..." class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none resize-none">${escapeHtml(editingEvent?.overview || '')}</textarea>
-          </div>
-
-          <div class="sm:col-span-2 kuri-card border rounded-2xl p-4 space-y-3">
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div>
-                <h3 class="text-xs font-bold uppercase tracking-wider kuri-text-primary">Application Form Builder</h3>
-                <p class="text-[11px] kuri-text-secondary mt-1">Add custom questions to collect structured applicant responses.</p>
-              </div>
-              <button type="button" onclick="addFormQuestion()" class="min-h-[40px] px-3 rounded-xl bg-[#D20000] text-white text-xs font-bold">+ Add Question</button>
-            </div>
-            <div class="flex flex-wrap gap-2">
-              <button type="button" onclick="applyFormPreset('core_team')" class="px-3 py-2 rounded-lg kuri-surface border text-[11px] font-semibold kuri-text-primary">AWS / Tech Club Core Team Preset</button>
-              <button type="button" onclick="applyFormPreset('hackathon')" class="px-3 py-2 rounded-lg kuri-surface border text-[11px] font-semibold kuri-text-primary">Hackathon Squad Preset</button>
-            </div>
-            <div id="customFormQuestions" class="space-y-3">${renderCustomFormQuestions()}</div>
-          </div>
-
-          <div class="sm:col-span-2 space-y-2">
-            <label for="evPoster" class="block text-[11px] font-semibold kuri-text-secondary">Event Poster <span class="font-normal">(optional)</span></label>
-            <input id="evPoster" type="file" accept="image/jpeg,image/png,image/webp" onchange="handleEventPosterSelection(event)" class="w-full kuri-input border focus:border-[#D20000] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D20000]/30 rounded-xl px-3 py-2.5 text-base sm:text-xs file:mr-3 file:rounded-lg file:border-0 file:bg-[#D20000]/10 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-[#D20000]" />
-            <p class="text-[10px] kuri-text-secondary">JPG, PNG, or WebP. Maximum 5 MB. Choosing a new poster replaces the current one.</p>
-            <div id="eventPosterPreview" class="kuri-card border rounded-xl p-2.5 flex flex-col items-start gap-3 ${posterPreviewUrl ? '' : 'hidden'}">
-              <img id="evPosterPreview" src="${escapeHtml(posterPreviewUrl)}" alt="Event poster preview" class="w-full max-w-sm h-auto rounded-lg object-contain border border-zinc-200 dark:border-zinc-800" />
-              <span id="eventPosterFileName" class="text-xs kuri-text-secondary break-all">${adminState.eventPosterFile ? escapeHtml(adminState.eventPosterFile.name) : editingEvent?.posterUrl ? 'Current event poster' : ''}</span>
-            </div>
-          </div>
-        </div>
-
-        <div class="kuri-card border rounded-2xl p-3.5 sm:p-4 space-y-3">
-          <div class="flex items-center justify-between">
-            <h3 class="text-xs font-bold uppercase tracking-wider kuri-text-primary">Required Telegram Communities</h3>
-            <span class="text-[10px] font-mono text-zinc-500">API Verified</span>
-          </div>
-
-          <div class="space-y-2">
-            ${PRESET_COMMUNITIES.map(
-              (c) => `
-              <label class="flex items-center justify-between gap-3 kuri-surface border rounded-xl px-3 py-2.5 min-h-[44px] cursor-pointer">
-                <div class="flex items-center gap-2.5 min-w-0">
-                  <input type="checkbox" name="presetCommunity" value="${escapeHtml(c.id)}" ${editingEvent ? (selectedPresetCommunityIds.has(c.id) ? 'checked' : '') : (c.defaultChecked ? 'checked' : '')} class="accent-[#D20000] w-4 h-4 rounded shrink-0" />
-                  <div class="min-w-0">
-                    <div class="text-xs font-semibold kuri-text-primary truncate">${escapeHtml(c.handle)}</div>
-                    <div class="text-[10px] font-mono text-zinc-500 truncate">${escapeHtml(c.url)}</div>
-                  </div>
-                </div>
-              </label>
-            `
-            ).join('')}
-          </div>
-
-          ${
-            adminState.customCommunities.length > 0
-              ? `<div class="space-y-1.5 pt-1">${adminState.customCommunities
-                  .map(
-                    (cc, idx) => `
-                <div class="flex items-center justify-between gap-2 kuri-surface border rounded-xl px-3 py-2 text-xs">
-                  <div class="min-w-0"><span class="font-semibold kuri-text-primary">${escapeHtml(cc.handle)}</span><span class="text-[10px] font-mono kuri-text-secondary ml-2 break-all">${escapeHtml(cc.url)}</span></div>
-                  <button type="button" onclick="removeCustomCommunity(${idx})" class="text-zinc-500 hover:text-red-500 p-2 min-h-[36px] min-w-[36px] flex items-center justify-center shrink-0"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
-                </div>`
-                  )
-                  .join('')}</div>`
-              : ''
-          }
-
-          <div class="grid grid-cols-1 sm:grid-cols-5 gap-2 pt-1">
-            <input id="customCommHandle" type="text" placeholder="@custom_channel" class="sm:col-span-2 w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs font-mono outline-none" />
-            <input id="customCommUrl" type="url" placeholder="https://t.me/custom_channel" class="sm:col-span-2 w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs font-mono outline-none" />
-            <button type="button" onclick="addCustomCommunity()" class="w-full px-3 py-2.5 min-h-[44px] rounded-xl kuri-surface border kuri-text-primary hover:opacity-85 text-xs font-bold transition">+ Add</button>
-          </div>
-        </div>
-
-        <div class="kuri-card border rounded-2xl p-3.5 sm:p-4 space-y-3">
-          <div class="flex items-center justify-between">
-            <h3 class="text-xs font-bold uppercase tracking-wider kuri-text-primary">Custom Eligibility Toggles</h3>
-            <span class="text-[10px] font-mono text-zinc-500">Toggle Rules</span>
-          </div>
-
-          <div class="space-y-1.5">
-            ${
-              adminState.customQuestions.length === 0
-                ? `<div class="text-xs text-zinc-500">No toggle questions added.</div>`
-                : adminState.customQuestions
-                    .map(
-                      (q, idx) => `
-                  <div class="flex items-center justify-between gap-2 kuri-surface border rounded-xl px-3 py-2 text-xs kuri-text-primary">
-                    <span class="min-w-0 break-words">${escapeHtml(q)}</span>
-                    <button type="button" onclick="removeCustomQuestion(${idx})" class="text-zinc-500 hover:text-red-500 p-2 min-h-[36px] min-w-[36px] flex items-center justify-center shrink-0"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>
-                  </div>`
-                    )
-                    .join('')
-            }
-          </div>
-
-          <div class="flex flex-col sm:flex-row gap-2">
-            <input id="newQuestionInput" type="text" placeholder="e.g. Active university student in Ethiopia" class="w-full sm:flex-1 kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none" />
-            <button type="button" onclick="addCustomQuestion()" class="w-full sm:w-auto px-4 py-2.5 min-h-[44px] rounded-xl kuri-surface border kuri-text-primary hover:opacity-85 text-xs font-bold transition shrink-0">+ Add Rule</button>
-          </div>
-        </div>
-
-        <div class="flex flex-col sm:flex-row gap-2">
-          ${editingEvent ? `<button type="button" onclick="cancelEventEdit()" class="w-full sm:w-auto px-5 py-3.5 min-h-[48px] rounded-xl kuri-surface border text-xs font-bold kuri-text-secondary hover:opacity-85">Cancel</button>` : ''}
-          <button type="submit" class="w-full flex-1 py-3.5 min-h-[48px] rounded-xl bg-[#D20000] hover:bg-[#B91C1C] dark:hover:bg-[#E10600] disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-2 transition active:scale-[0.98] shadow-lg shadow-red-950/30">
-            <i data-lucide="${editingEvent ? 'save' : 'send'}" class="w-4 h-4"></i>
-            <span>${editingEvent ? 'Save Changes' : 'Publish Event'}</span>
-          </button>
-        </div>
-      </form>
+      ${renderOrganizerStudioEditor(editingEvent, campaignType, selectedPresetCommunityIds, posterPreviewUrl)}
 
       <div class="lg:col-span-5 min-w-0 w-full space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -2099,15 +2424,11 @@ function renderAdminEventsTab(visibleEvents, isSuperAdmin) {
         ${
           isSuperAdmin
             ? `
-          <select aria-label="Organizer Filter" onchange="setOrganizerFilter(this.value)" class="w-full kuri-input border rounded-xl px-3 py-2 text-base sm:text-xs outline-none">
-            <option value="ALL" ${adminState.filterOrganizerId === 'ALL' ? 'selected' : ''}>All Organizers</option>
-            <option value="super_admin" ${adminState.filterOrganizerId === 'super_admin' ? 'selected' : ''}>Kuri Platform HQ (Super Admin)</option>
-            ${organizers
-              .map(
-                (o) => `<option value="${escapeHtml(o.id)}" ${adminState.filterOrganizerId === o.id ? 'selected' : ''}>${escapeHtml(o.orgName)} (${escapeHtml(o.name)})</option>`
-              )
-              .join('')}
-          </select>
+          ${renderKuriSelect('adminOrganizerFilter', adminState.filterOrganizerId, [
+            { value: 'ALL', label: 'All Organizers' },
+            { value: 'super_admin', label: 'Kuri Platform HQ (Super Admin)' },
+            ...organizers.map((organizer) => ({ value: organizer.id, label: `${organizer.orgName} (${organizer.name})` })),
+          ], { label: 'Organizer filter', onchange: 'setOrganizerFilter(this.value)' })}
         `
             : ''
         }
@@ -2124,11 +2445,15 @@ function renderAdminEventsTab(visibleEvents, isSuperAdmin) {
             : events
                 .map((ev) => {
                   const count = getEventApplicantCount(ev.id);
+                  const modules = getEventEnabledModules(ev);
+                  const cap = modules.capacity && Number.isFinite(Number(ev.capacity)) && Number(ev.capacity) > 0
+                    ? Number(ev.capacity)
+                    : null;
                   const isOpen = ev.status === 'OPEN';
                   const isFeatured = Boolean(ev.featured);
                   return `
                   <div class="kuri-card border rounded-2xl p-4 space-y-3">
-                    ${ev.posterUrl ? `<img src="${escapeHtml(ev.posterUrl)}" alt="${escapeHtml(ev.title)} poster" loading="lazy" class="w-full h-auto rounded-xl object-contain border border-zinc-200 dark:border-zinc-800" />` : ''}
+                    ${modules.poster && (ev.posterUrl || ev.bannerUrl) ? `<img src="${escapeHtml(ev.posterUrl || ev.bannerUrl)}" alt="${escapeHtml(ev.title)} poster" loading="lazy" class="w-full h-auto rounded-xl object-contain border border-zinc-200 dark:border-zinc-800" />` : ''}
                     <div class="flex items-start justify-between gap-2">
                       <div class="min-w-0">
                         <div class="flex flex-wrap items-center gap-1.5 mb-1">
@@ -2137,16 +2462,16 @@ function renderAdminEventsTab(visibleEvents, isSuperAdmin) {
                               ? 'bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/60'
                               : 'kuri-surface kuri-text-secondary border'
                           }">${escapeHtml(ev.status)}</span>
-                          <span class="text-[10px] font-mono kuri-text-secondary">${escapeHtml(ev.category)}</span>
-                          <span class="px-2 py-0.5 rounded-md kuri-surface border text-[9px] font-mono font-bold uppercase tracking-wider kuri-text-secondary">${getCampaignLabel(ev.campaignType)}</span>
+                          ${modules.badge && getEventBadgeText(ev) ? `<span class="text-[10px] font-mono kuri-text-secondary">${escapeHtml(getEventBadgeText(ev))}</span>` : ''}
+                          ${modules.category && ev.category ? `<span class="text-[10px] font-mono kuri-text-secondary">${escapeHtml(ev.category)}</span>` : ''}
                           ${isFeatured ? `<span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-[#D20000]/15 text-[#D20000] dark:text-[#E10600] border border-[#D20000]/30">FEATURED</span>` : ''}
                         </div>
                         <h3 class="text-sm font-bold kuri-text-primary break-words">${escapeHtml(ev.title)}</h3>
-                        <div class="text-[11px] kuri-text-secondary mt-0.5">${escapeHtml(ev.dateDisplay || 'TBA')}${ev.city ? ` • ${escapeHtml(ev.city)}` : ''}</div>
+                        ${renderEventMetadata(ev, 'text-[11px] kuri-text-secondary mt-1')}
                         ${isSuperAdmin ? `<div class="text-[10px] font-mono kuri-text-secondary mt-1">Hosted by: <span class="kuri-text-primary font-semibold">${escapeHtml(ev.organizerName || ev.organizer || 'Kuri Platform HQ')}</span></div>` : ''}
                       </div>
                       <div class="text-right shrink-0">
-                        <div class="text-sm font-extrabold font-mono kuri-text-primary">${count}/${escapeHtml(ev.capacity)}</div>
+                        <div class="text-sm font-extrabold font-mono kuri-text-primary">${cap ? `${count}/${escapeHtml(cap)}` : count}</div>
                         <div class="text-[10px] text-zinc-500">Applicants</div>
                       </div>
                     </div>
@@ -2204,22 +2529,22 @@ function renderAdminApplicantsTab(visibleEvents, visibleApps, isSuperAdmin) {
           ${
             isSuperAdmin
               ? `
-            <select aria-label="Organizer Filter" onchange="setOrganizerFilter(this.value)" class="w-full sm:w-auto kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none">
-              <option value="ALL" ${adminState.filterOrganizerId === 'ALL' ? 'selected' : ''}>All Organizers</option>
-              <option value="super_admin" ${adminState.filterOrganizerId === 'super_admin' ? 'selected' : ''}>Kuri Platform HQ</option>
-              ${organizers.map((o) => `<option value="${escapeHtml(o.id)}" ${adminState.filterOrganizerId === o.id ? 'selected' : ''}>${escapeHtml(o.orgName)}</option>`).join('')}
-            </select>
+            ${renderKuriSelect('adminOrganizerFilter', adminState.filterOrganizerId, [
+              { value: 'ALL', label: 'All Organizers' },
+              { value: 'super_admin', label: 'Kuri Platform HQ' },
+              ...organizers.map((organizer) => ({ value: organizer.id, label: organizer.orgName })),
+            ], { label: 'Organizer filter', widthClass: 'w-full sm:w-auto', onchange: 'setOrganizerFilter(this.value)' })}
           `
               : ''
           }
-          <select aria-label="Event Filter" onchange="setApplicantEventFilter(this.value)" class="w-full sm:w-auto kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none">
-            <option value="ALL" ${adminState.filterEventId === 'ALL' ? 'selected' : ''}>All Events</option>
-            ${events.map((e) => `<option value="${escapeHtml(e.id)}" ${adminState.filterEventId === e.id ? 'selected' : ''}>${escapeHtml(e.title)}</option>`).join('')}
-          </select>
+          ${renderKuriSelect('adminEventFilter', adminState.filterEventId, [
+            { value: 'ALL', label: 'All Events' },
+            ...events.map((event) => ({ value: event.id, label: event.title })),
+          ], { label: 'Event filter', widthClass: 'w-full sm:w-auto', onchange: 'setApplicantEventFilter(this.value)' })}
 
-          <select aria-label="Status Filter" onchange="setApplicantStatusFilter(this.value)" class="w-full sm:w-auto kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none">
-            ${['ALL', 'PENDING', 'APPROVED', 'REJECTED', 'CHECKED_IN'].map((st) => `<option value="${st}" ${adminState.filterStatus === st ? 'selected' : ''}>${st}</option>`).join('')}
-          </select>
+          ${renderKuriSelect('adminStatusFilter', adminState.filterStatus, [
+            ...['ALL', 'PENDING', 'APPROVED', 'REJECTED', 'CHECKED_IN'].map((status) => ({ value: status, label: status })),
+          ], { label: 'Status filter', widthClass: 'w-full sm:w-auto', onchange: 'setApplicantStatusFilter(this.value)' })}
 
           <span class="text-xs font-mono kuri-text-secondary px-1">${filtered.length} Showing</span>
         </div>
@@ -2374,10 +2699,10 @@ function renderAdminScannerTab(visibleEvents, visibleApps) {
 
         <div>
           <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Active Event Filter</label>
-          <select aria-label="Active Event Filter" onchange="setScannerEvent(this.value)" class="w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none">
-            <option value="ALL" ${adminState.scannerEventId === 'ALL' ? 'selected' : ''}>All Approved Events</option>
-            ${events.map((e) => `<option value="${escapeHtml(e.id)}" ${adminState.scannerEventId === e.id ? 'selected' : ''}>${escapeHtml(e.title)}</option>`).join('')}
-          </select>
+          ${renderKuriSelect('scannerEventFilter', adminState.scannerEventId, [
+            { value: 'ALL', label: 'All Approved Events' },
+            ...events.map((event) => ({ value: event.id, label: event.title })),
+          ], { label: 'Active event filter', onchange: 'setScannerEvent(this.value)' })}
         </div>
 
         <div class="space-y-2 pt-2 border-t border-zinc-200 dark:border-zinc-800">
@@ -2983,6 +3308,76 @@ function switchAdminTab(tabId) {
   renderAdminApp();
 }
 
+function toggleStudioModule(key, enabled) {
+  document.getElementById(`module-panel-${key}`)?.classList.toggle('hidden', !enabled);
+}
+
+function setStudioPreset(id, value, moduleKey) {
+  const field = document.getElementById(id);
+  if (field) field.value = value;
+  if (moduleKey) {
+    const toggle = document.getElementById(`studioModule_${moduleKey}`);
+    if (toggle && !toggle.checked) {
+      toggle.checked = true;
+      toggleStudioModule(moduleKey, true);
+    }
+  }
+}
+
+function handleScheduleModeChange(mode) {
+  document.getElementById('scheduleEventDateField')?.classList.toggle('hidden', !['event_datetime', 'both'].includes(mode));
+  document.getElementById('scheduleDeadlineField')?.classList.toggle('hidden', !['application_deadline', 'both'].includes(mode));
+  document.getElementById('scheduleCustomTextField')?.classList.toggle('hidden', mode !== 'custom_text');
+}
+
+function handleLocationModeChange(mode) {
+  document.getElementById('locationPhysicalFields')?.classList.toggle('hidden', mode !== 'physical');
+  document.getElementById('locationOnlineFields')?.classList.toggle('hidden', mode !== 'online');
+  document.getElementById('locationCustomField')?.classList.toggle('hidden', mode !== 'custom');
+}
+
+function addCustomInfoBlock() {
+  adminState.customSections.push({
+    id: `section_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+    title: '',
+    format: 'paragraph',
+    content: '',
+  });
+  refreshCustomInfoBlocks();
+}
+
+function refreshCustomInfoBlocks() {
+  const container = document.getElementById('customInfoBlocks');
+  if (container) container.innerHTML = renderCustomInfoBlockBuilder();
+}
+
+function updateCustomInfoBlock(index, property, value) {
+  const section = adminState.customSections[index];
+  if (!section) return;
+  section[property] = property === 'title' ? value.slice(0, 80) : value;
+  if (property === 'format') refreshCustomInfoBlocks();
+}
+
+function removeCustomInfoBlock(index) {
+  adminState.customSections.splice(index, 1);
+  refreshCustomInfoBlocks();
+}
+
+function moveCustomInfoBlock(index, offset) {
+  const target = index + offset;
+  if (target < 0 || target >= adminState.customSections.length) return;
+  const [section] = adminState.customSections.splice(index, 1);
+  adminState.customSections.splice(target, 0, section);
+  refreshCustomInfoBlocks();
+}
+
+function refreshEligibilityBuilder() {
+  const channelList = document.getElementById('customCommunityList');
+  const ruleList = document.getElementById('customEligibilityList');
+  if (channelList) channelList.innerHTML = renderCustomCommunityList();
+  if (ruleList) ruleList.innerHTML = renderCustomEligibilityList();
+}
+
 function addCustomCommunity() {
   const handle = document.getElementById('customCommHandle')?.value.trim();
   const url = document.getElementById('customCommUrl')?.value.trim();
@@ -2996,12 +3391,14 @@ function addCustomCommunity() {
     handle: normalizedHandle,
     url,
   });
-  renderAdminApp();
+  document.getElementById('customCommHandle').value = '';
+  document.getElementById('customCommUrl').value = '';
+  refreshEligibilityBuilder();
 }
 
 function removeCustomCommunity(idx) {
   adminState.customCommunities.splice(idx, 1);
-  renderAdminApp();
+  refreshEligibilityBuilder();
 }
 
 function addCustomQuestion() {
@@ -3009,12 +3406,13 @@ function addCustomQuestion() {
   const val = input?.value.trim();
   if (!val) return;
   adminState.customQuestions.push(val);
-  renderAdminApp();
+  input.value = '';
+  refreshEligibilityBuilder();
 }
 
 function removeCustomQuestion(idx) {
   adminState.customQuestions.splice(idx, 1);
-  renderAdminApp();
+  refreshEligibilityBuilder();
 }
 
 function renderCustomFormQuestions() {
@@ -3036,17 +3434,25 @@ function renderCustomFormQuestions() {
         <input type="text" maxlength="160" value="${escapeHtml(question.label)}" oninput="updateFormQuestion(${index}, 'label', this.value)" class="mt-1 w-full kuri-input border rounded-lg px-3 py-2 text-base sm:text-xs" placeholder="What would you like to ask?" />
       </label>
       <div class="grid sm:grid-cols-2 gap-2">
+        <label class="block text-[11px] font-semibold kuri-text-secondary">Helper text
+          <input type="text" maxlength="180" value="${escapeHtml(question.helperText || '')}" oninput="updateFormQuestion(${index}, 'helperText', this.value)" class="mt-1 w-full kuri-input border rounded-lg px-3 py-2 text-base sm:text-xs" placeholder="Optional instructions" />
+        </label>
+        <label class="block text-[11px] font-semibold kuri-text-secondary">Placeholder
+          <input type="text" maxlength="120" value="${escapeHtml(question.placeholder || '')}" oninput="updateFormQuestion(${index}, 'placeholder', this.value)" class="mt-1 w-full kuri-input border rounded-lg px-3 py-2 text-base sm:text-xs" placeholder="Optional example" />
+        </label>
+      </div>
+      <div class="grid sm:grid-cols-2 gap-2">
         <label class="block text-[11px] font-semibold kuri-text-secondary">
           Field Type
-          <select onchange="updateFormQuestion(${index}, 'type', this.value)" class="mt-1 w-full kuri-input border rounded-lg px-3 py-2 text-base sm:text-xs">
-            ${[
-              ['short_text', 'Short Text'],
-              ['long_text', 'Paragraph'],
-              ['select', 'Single Select Dropdown'],
-              ['multi_select', 'Multi-Select Checkboxes'],
-              ['number', 'Number'],
-            ].map(([value, label]) => `<option value="${value}" ${question.type === value ? 'selected' : ''}>${label}</option>`).join('')}
-          </select>
+          ${renderKuriSelect(`questionType_${index}`, question.type, [
+            { value: 'short_text', label: 'Short Text' },
+            { value: 'long_text', label: 'Paragraph' },
+            { value: 'select', label: 'Single Select Dropdown' },
+            { value: 'multi_select', label: 'Multi-Select Checkboxes' },
+            { value: 'number', label: 'Number' },
+            { value: 'url', label: 'URL / Link' },
+            { value: 'file_link', label: 'File / Portfolio Link' },
+          ], { label: 'Question type', onchange: `updateFormQuestion(${index}, 'type', this.value)` })}
         </label>
         <label class="flex items-center gap-2 text-xs kuri-text-primary mt-4">
           <input type="checkbox" ${question.required ? 'checked' : ''} onchange="updateFormQuestion(${index}, 'required', this.checked)" class="accent-[#D20000] w-4 h-4" />
@@ -3055,8 +3461,17 @@ function renderCustomFormQuestions() {
       </div>
       ${['select', 'multi_select'].includes(question.type) ? `
         <label class="block text-[11px] font-semibold kuri-text-secondary">
-          Options <span class="font-normal">(comma-separated)</span>
-          <input type="text" value="${escapeHtml((question.options || []).join(', '))}" oninput="updateFormQuestion(${index}, 'options', this.value)" class="mt-1 w-full kuri-input border rounded-lg px-3 py-2 text-base sm:text-xs" placeholder="Option one, Option two" />
+          Options <span class="font-normal">(custom pills)</span>
+          <div class="mt-2 flex flex-wrap gap-1.5">${(question.options || []).map((option, optionIndex) => `
+            <span class="inline-flex items-center gap-1 rounded-full bg-[#D20000]/10 dark:bg-[#D20000]/20 border border-[#D20000]/30 px-2.5 py-1 text-[10px] kuri-text-primary">
+              ${escapeHtml(option)}
+              <button type="button" onclick="removeQuestionOption(${index}, ${optionIndex})" aria-label="Remove ${escapeHtml(option)}" class="text-[#D20000]">&times;</button>
+            </span>
+          `).join('')}</div>
+          <div class="mt-2 flex gap-2">
+            <input id="questionOptionInput_${index}" type="text" maxlength="80" class="flex-1 kuri-input border rounded-lg px-3 py-2 text-base sm:text-xs" placeholder="Add an option" />
+            <button type="button" onclick="addQuestionOption(${index})" class="px-3 rounded-lg kuri-surface border text-xs font-semibold">Add</button>
+          </div>
         </label>
       ` : ''}
     </article>
@@ -3072,16 +3487,34 @@ function refreshCustomFormQuestions() {
 function updateFormQuestion(index, property, value) {
   const question = adminState.customFormQuestions[index];
   if (!question) return;
-  if (property === 'options') {
-    question.options = value.split(',').map((option) => option.trim()).filter(Boolean).slice(0, 30);
-  } else if (property === 'type' && ['short_text', 'long_text', 'select', 'multi_select', 'number'].includes(value)) {
+  if (property === 'type' && ['short_text', 'long_text', 'select', 'multi_select', 'number', 'url', 'file_link'].includes(value)) {
     question.type = value;
     refreshCustomFormQuestions();
   } else if (property === 'required') {
     question.required = Boolean(value);
   } else if (property === 'label') {
     question.label = value.slice(0, 160);
+  } else if (property === 'helperText') {
+    question.helperText = value.slice(0, 180);
+  } else if (property === 'placeholder') {
+    question.placeholder = value.slice(0, 120);
   }
+}
+
+function addQuestionOption(index) {
+  const question = adminState.customFormQuestions[index];
+  const input = document.getElementById(`questionOptionInput_${index}`);
+  const option = input?.value.trim();
+  if (!question || !option || question.options.includes(option) || question.options.length >= 30) return;
+  question.options.push(option.slice(0, 80));
+  refreshCustomFormQuestions();
+}
+
+function removeQuestionOption(index, optionIndex) {
+  const question = adminState.customFormQuestions[index];
+  if (!question) return;
+  question.options.splice(optionIndex, 1);
+  refreshCustomFormQuestions();
 }
 
 function addFormQuestion() {
@@ -3090,6 +3523,8 @@ function addFormQuestion() {
     label: '',
     type: 'short_text',
     options: [],
+    helperText: '',
+    placeholder: '',
     required: false,
   });
   refreshCustomFormQuestions();
@@ -3123,8 +3558,7 @@ function applyFormPreset(preset) {
       question('GitHub / Portfolio Link', 'short_text', [], false),
       question('Why do you want to join?', 'long_text'),
     ];
-    const campaignType = document.getElementById('evCampaignType');
-    if (campaignType) campaignType.value = 'recruitment';
+    setKuriSelectValue('evCampaignType', 'recruitment');
     handleCampaignTypeChange('recruitment');
   } else if (preset === 'hackathon') {
     adminState.customFormQuestions = [
@@ -3133,32 +3567,13 @@ function applyFormPreset(preset) {
       question('Primary Tech Stack', 'multi_select', ['Web', 'Mobile', 'AI / ML', 'Cloud', 'IoT', 'Other']),
       question('Project Idea Summary', 'long_text'),
     ];
-    const campaignType = document.getElementById('evCampaignType');
-    if (campaignType) campaignType.value = 'hackathon';
+    setKuriSelectValue('evCampaignType', 'hackathon');
     handleCampaignTypeChange('hackathon');
   }
   refreshCustomFormQuestions();
 }
 
 function handleCampaignTypeChange(campaignType) {
-  const hasEventDate = ['event', 'hackathon', 'workshop'].includes(campaignType);
-  const hasDeadline = ['recruitment', 'hackathon', 'custom'].includes(campaignType);
-  document.getElementById('eventDateField')?.classList.toggle('hidden', !hasEventDate);
-  document.getElementById('applicationDeadlineField')?.classList.toggle('hidden', !hasDeadline);
-  document.getElementById('cityField')?.classList.toggle('hidden', !hasEventDate);
-  document.getElementById('perksField')?.classList.toggle('hidden', !hasEventDate);
-  const eventDate = document.getElementById('evDateTime');
-  const deadline = document.getElementById('evDeadline');
-  const venue = document.getElementById('evVenue');
-  if (eventDate) eventDate.required = hasEventDate;
-  if (deadline) deadline.required = ['recruitment', 'hackathon'].includes(campaignType);
-  if (venue) venue.required = campaignType === 'event';
-  const eventType = document.getElementById('evType');
-  if (eventType) eventType.value = campaignType === 'hackathon' ? 'run' : 'event';
-  const passMode = document.getElementById('evPassMode');
-  if (passMode && !adminState.editingEventId) {
-    passMode.value = campaignType === 'recruitment' ? 'digital_badge' : 'qr_entry';
-  }
   const cta = document.getElementById('evCtaLabel');
   if (cta && !adminState.editingEventId) {
     cta.value = campaignType === 'recruitment'
@@ -3166,6 +3581,9 @@ function handleCampaignTypeChange(campaignType) {
       : campaignType === 'custom'
         ? 'Submit Application'
         : 'Apply Now';
+  }
+  if (!adminState.editingEventId) {
+    setKuriSelectValue('evPassMode', campaignType === 'recruitment' ? 'digital_badge' : 'qr_entry');
   }
 }
 
@@ -3183,6 +3601,9 @@ function resetEventEditor() {
   adminState.customCommunities = [];
   adminState.customQuestions = [...DEFAULT_CUSTOM_QUESTIONS];
   adminState.customFormQuestions = [];
+  adminState.customSections = [];
+  adminState.previewDraft = null;
+  adminState.previewPostOpen = false;
 }
 
 function editEvent(eventId) {
@@ -3198,27 +3619,37 @@ function editEvent(eventId) {
 
   releaseEventPosterPreview();
   adminState.editingEventId = event.id;
-  const eligibility = Array.isArray(event.eligibility) ? event.eligibility : [];
+  const { channels, rules } = getEventEligibilityRequirements(event);
   const presetIds = new Set(PRESET_COMMUNITIES.map((community) => community.id));
-  adminState.customCommunities = eligibility
-    .filter((rule) => rule.type === 'channel' && !presetIds.has(rule.id))
-    .map((rule) => ({
-      id: rule.id,
-      handle: rule.channelHandle || rule.label || '',
-      url: rule.url || '',
+  adminState.customCommunities = channels
+    .filter((channel) => !presetIds.has(channel.id))
+    .map((channel) => ({
+      id: channel.id,
+      handle: channel.channelHandle || channel.label || '',
+      url: channel.url || '',
     }));
-  adminState.customQuestions = eligibility
-    .filter((rule) => rule.type === 'toggle' && rule.label)
-    .map((rule) => rule.label);
+  adminState.customQuestions = rules.map((rule) => rule.label).filter(Boolean);
   adminState.customFormQuestions = Array.isArray(event.customQuestions)
     ? event.customQuestions.map((question) => ({
       id: question.id,
       label: question.label || '',
       type: question.type || 'short_text',
       options: Array.isArray(question.options) ? question.options : [],
+      helperText: question.helperText || '',
+      placeholder: question.placeholder || '',
       required: Boolean(question.required),
     }))
     : [];
+  adminState.customSections = Array.isArray(event.customSections)
+    ? event.customSections.map((section) => ({ ...section }))
+    : [];
+  if (event.prizeOrPerk && !adminState.customSections.some((section) => section.title === 'Perks & Benefits')) {
+    adminState.customSections.push({
+      title: 'Perks & Benefits',
+      content: event.prizeOrPerk,
+      format: 'paragraph',
+    });
+  }
   renderAdminApp();
   document.getElementById('evTitle')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
@@ -3273,6 +3704,210 @@ function handleEventPosterSelection(e) {
   }
 }
 
+function buildOrganizerEventDraft(editingEvent) {
+  const modules = Object.fromEntries(
+    Object.keys(DEFAULT_ENABLED_MODULES).map((key) => [
+      key,
+      Boolean(document.getElementById(`studioModule_${key}`)?.checked),
+    ])
+  );
+  const fieldValue = (id) => document.getElementById(id)?.value.trim() || '';
+  const campaignType = document.getElementById('evCampaignType')?.value || 'custom';
+  const scheduleMode = modules.schedule ? fieldValue('evScheduleMode') : null;
+  const eventDateInput = modules.schedule && ['event_datetime', 'both'].includes(scheduleMode)
+    ? fieldValue('evDateTime')
+    : '';
+  const deadlineInput = modules.schedule && ['application_deadline', 'both'].includes(scheduleMode)
+    ? fieldValue('evDeadline')
+    : '';
+  const customScheduleText = modules.schedule && scheduleMode === 'custom_text'
+    ? fieldValue('evScheduleText')
+    : '';
+  const eventDate = eventDateInput ? new Date(eventDateInput).toISOString() : null;
+  const applicationDeadline = deadlineInput ? new Date(deadlineInput).toISOString() : null;
+  const locationMode = modules.location ? fieldValue('evLocationMode') : null;
+  const venue = modules.location && locationMode === 'physical' ? fieldValue('evVenue') : '';
+  const city = modules.location && locationMode === 'physical' ? fieldValue('evCity') : '';
+  const platformLabel = modules.location && locationMode === 'online' ? fieldValue('evPlatformLabel') : '';
+  const locationLink = modules.location && locationMode === 'online' ? fieldValue('evLocationLink') : '';
+  const locationText = modules.location && locationMode === 'custom' ? fieldValue('evLocationText') : '';
+  const location = locationMode === 'online'
+    ? platformLabel || 'Online / Remote'
+    : locationMode === 'custom'
+      ? locationText
+      : [venue, city].filter(Boolean).join(', ');
+  const capacityInput = modules.capacity ? fieldValue('evCapacity') : '';
+  const capacity = capacityInput ? Number(capacityInput) : null;
+  const category = modules.category ? fieldValue('evCategory') || null : null;
+  const badgeText = modules.badge ? fieldValue('evBadgeText') || null : null;
+  const selectedPresets = modules.communityGate
+    ? Array.from(document.querySelectorAll('input[name="presetCommunity"]:checked'))
+      .map((checkbox) => PRESET_COMMUNITIES.find((community) => community.id === checkbox.value))
+      .filter(Boolean)
+    : [];
+  const channels = modules.communityGate ? [
+    ...selectedPresets.map((community) => ({
+      id: community.id,
+      type: 'channel',
+      label: community.label,
+      channelHandle: community.handle,
+      url: community.url,
+      required: true,
+    })),
+    ...adminState.customCommunities.map((community) => ({
+      id: community.id,
+      type: 'channel',
+      label: `Join ${community.handle} on Telegram`,
+      channelHandle: community.handle,
+      url: community.url,
+      required: true,
+    })),
+  ] : [];
+  const rules = modules.communityGate
+    ? adminState.customQuestions.map((label, index) => ({
+      id: `eligibility_${index}_${slugifyId(label).slice(0, 20)}`,
+      type: 'toggle',
+      label,
+      required: true,
+    }))
+    : [];
+  const customQuestions = adminState.customFormQuestions.map((question) => ({
+    ...question,
+    label: question.label.trim(),
+    helperText: (question.helperText || '').trim(),
+    placeholder: (question.placeholder || '').trim(),
+    options: ['select', 'multi_select'].includes(question.type)
+      ? question.options.map((option) => option.trim()).filter(Boolean)
+      : [],
+  }));
+  const hasEventDate = Boolean(eventDate);
+  const dateDisplay = scheduleMode === 'custom_text'
+    ? customScheduleText
+    : hasEventDate
+      ? formatDateDisplay(eventDate)
+      : '';
+  const posterEnabled = modules.poster;
+
+  return {
+    ...(editingEvent || {}),
+    id: editingEvent?.id || slugifyId(fieldValue('evTitle')),
+    title: fieldValue('evTitle'),
+    campaignType,
+    type: campaignType === 'hackathon' ? 'run' : 'event',
+    badgeText,
+    category,
+    enabledModules: modules,
+    scheduleMode,
+    scheduleText: customScheduleText || null,
+    dateISO: eventDateInput || null,
+    eventDate,
+    applicationDeadline,
+    dateDisplay: dateDisplay || null,
+    locationMode,
+    location: location || null,
+    locationText: locationText || null,
+    locationLabel: platformLabel || null,
+    locationLink: locationLink || null,
+    platformLabel: platformLabel || null,
+    venue: venue || null,
+    city: city || null,
+    capacity: Number.isFinite(capacity) && capacity > 0 ? capacity : null,
+    passMode: document.getElementById('evPassMode')?.value || 'qr_entry',
+    ctaLabel: fieldValue('evCtaLabel') || null,
+    overview: fieldValue('evOverview') || null,
+    customSections: adminState.customSections.map((section) => ({ ...section })),
+    customQuestions,
+    required_channels: channels,
+    eligibility_rules: rules,
+    eligibility: [...channels, ...rules],
+    prizeOrPerk: null,
+    posterUrl: posterEnabled ? (adminState.eventPosterPreviewUrl || editingEvent?.posterUrl || null) : null,
+    posterPath: posterEnabled ? (editingEvent?.posterPath || null) : null,
+    bannerUrl: posterEnabled ? (adminState.eventPosterPreviewUrl || editingEvent?.bannerUrl || editingEvent?.posterUrl || null) : null,
+    organizer: editingEvent?.organizer || adminState.auth.orgName || adminState.auth.name || 'Kuri Creatives & Events',
+    organizerId: editingEvent?.organizerId || adminState.auth.id,
+    organizerName: editingEvent?.organizerName || adminState.auth.orgName || adminState.auth.name || 'Kuri Platform HQ',
+    featured: Boolean(editingEvent?.featured),
+    applicantCount: editingEvent?.applicantCount ?? (editingEvent ? getEventApplicantCount(editingEvent.id) : 0),
+    status: editingEvent?.status || 'OPEN',
+  };
+}
+
+function renderOrganizerPostPreview(event) {
+  const modules = getEventEnabledModules(event);
+  const badgeText = modules.badge ? event.badgeText : '';
+  const category = modules.category ? event.category : '';
+  const posterUrl = modules.poster ? event.posterUrl || event.bannerUrl : '';
+  const metadata = renderEventMetadata(event, 'text-xs kuri-text-secondary');
+  const sections = `${renderEventOverview(event.overview)}${renderEventCustomSections(event)}`;
+  const channelAndRuleLabels = (Array.isArray(event.eligibility) ? event.eligibility : [])
+    .map((rule) => rule.label)
+    .filter(Boolean);
+  const applicationFields = `
+    <div><label class="block text-[11px] font-semibold kuri-text-secondary">Full Name *</label><input disabled placeholder="Applicant name" class="w-full kuri-input border rounded-xl px-3 py-2.5 text-xs" /></div>
+    <div class="grid grid-cols-2 gap-2">
+      <div><label class="block text-[11px] font-semibold kuri-text-secondary">Telegram Handle *</label><input disabled placeholder="@username" class="w-full kuri-input border rounded-xl px-3 py-2.5 text-xs" /></div>
+      <div><label class="block text-[11px] font-semibold kuri-text-secondary">Phone *</label><input disabled placeholder="+251 ..." class="w-full kuri-input border rounded-xl px-3 py-2.5 text-xs" /></div>
+    </div>
+    <div><label class="block text-[11px] font-semibold kuri-text-secondary">University / Organization *</label><input disabled placeholder="University, company, or independent" class="w-full kuri-input border rounded-xl px-3 py-2.5 text-xs" /></div>
+    <div><label class="block text-[11px] font-semibold kuri-text-secondary">Primary Builder Role</label><div class="flex flex-wrap gap-1.5 mt-1">${['Frontend', 'Backend / Cloud', 'AI / ML', 'UI/UX', 'Product'].map((role) => `<span class="px-2.5 py-1 rounded-lg kuri-surface border text-[10px] kuri-text-secondary">${role}</span>`).join('')}</div></div>
+    <div><label class="block text-[11px] font-semibold kuri-text-secondary">GitHub or Portfolio URL *</label><input disabled placeholder="https://github.com/username" class="w-full kuri-input border rounded-xl px-3 py-2.5 text-xs" /></div>
+    ${renderApplicationCustomFields(event)}
+    ${event.type === 'run' ? '<div class="kuri-surface border rounded-xl p-3 text-xs kuri-text-secondary">Squad participation · Solo / Create Squad / Join Squad</div>' : ''}
+    <div><label class="block text-[11px] font-semibold kuri-text-secondary">What do you want to build or learn?</label><textarea disabled rows="2" placeholder="Share what you are building or hoping to learn..." class="w-full kuri-input border rounded-xl px-3 py-2.5 text-xs"></textarea></div>
+  `;
+  return `
+    <div class="fixed inset-0 z-[100] bg-black/70 backdrop-blur-sm p-3 sm:p-6 overflow-y-auto" role="dialog" aria-modal="true" aria-label="Post preview">
+      <div class="max-w-3xl mx-auto my-2 sm:my-6 rounded-2xl bg-[#FAFAFA] dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 shadow-2xl overflow-hidden">
+        <div class="sticky top-0 z-10 flex items-center justify-between gap-3 bg-[#FAFAFA]/95 dark:bg-[#09090B]/95 backdrop-blur border-b border-zinc-200 dark:border-zinc-800 px-4 py-3">
+          <div><p class="text-[10px] font-mono uppercase tracking-wider text-[#D20000]">Applicant preview</p><h2 class="text-sm font-bold kuri-text-primary">Post card &amp; application drawer</h2></div>
+          <button type="button" onclick="closeOrganizerPreview()" class="min-h-[40px] px-3 rounded-xl kuri-card border text-xs font-semibold kuri-text-primary">Close preview</button>
+        </div>
+        <div class="grid md:grid-cols-2 gap-4 p-4 sm:p-5">
+          <article class="kuri-card border rounded-2xl overflow-hidden">
+            ${posterUrl ? `<img src="${escapeHtml(posterUrl)}" alt="${escapeHtml(event.title)} cover" class="w-full max-h-56 object-cover" />` : ''}
+            <div class="p-4 space-y-3">
+              <div class="flex flex-wrap gap-1.5">${badgeText ? `<span class="px-2.5 py-1 rounded-full bg-[#D20000]/10 border border-[#D20000]/30 text-[#D20000] text-[10px] font-mono font-bold uppercase">${escapeHtml(badgeText)}</span>` : ''}${category ? `<span class="px-2.5 py-1 rounded-full kuri-surface border text-[10px] font-mono font-bold uppercase kuri-text-secondary">${escapeHtml(category)}</span>` : ''}</div>
+              <h3 class="text-lg font-bold kuri-text-primary">${escapeHtml(event.title || 'Your post title')}</h3>
+              ${metadata}
+              ${modules.capacity && event.capacity ? `<span class="inline-flex px-2.5 py-1 rounded-full kuri-surface border text-[10px] font-mono kuri-text-secondary">Up to ${escapeHtml(event.capacity)} applicants</span>` : ''}
+              <div class="space-y-3 text-xs kuri-text-secondary">${sections}</div>
+              ${modules.communityGate && channelAndRuleLabels.length ? `<div class="rounded-xl kuri-surface border p-3"><p class="text-[10px] uppercase tracking-wide font-bold kuri-text-primary mb-2">Eligibility checks</p><ul class="space-y-1">${channelAndRuleLabels.map((label) => `<li>• ${escapeHtml(label)}</li>`).join('')}</ul></div>` : ''}
+              ${event.ctaLabel ? `<button type="button" class="w-full min-h-[44px] rounded-xl bg-[#D20000] text-white text-xs font-bold">${escapeHtml(event.ctaLabel)}</button>` : ''}
+            </div>
+          </article>
+          <section class="kuri-card border rounded-2xl p-4 space-y-4">
+            <div><p class="text-[10px] font-mono uppercase tracking-wider text-[#D20000]">Application drawer</p><h3 class="text-sm font-bold kuri-text-primary mt-1">${escapeHtml(event.title || 'Your post title')}</h3><p class="text-[10px] kuri-text-secondary mt-1">${escapeHtml(getCampaignLabel(event.campaignType))} application</p></div>
+            ${modules.communityGate && channelAndRuleLabels.length ? `<div class="rounded-xl kuri-surface border p-3 text-xs kuri-text-secondary">Eligibility gate enabled · ${channelAndRuleLabels.length} check${channelAndRuleLabels.length === 1 ? '' : 's'}</div>` : ''}
+            <div class="grid gap-3">${applicationFields}</div>
+            <button type="button" class="w-full min-h-[44px] rounded-xl bg-[#D20000] text-white text-xs font-bold">${escapeHtml(event.ctaLabel || 'Apply Now')}</button>
+          </section>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function previewOrganizerPost() {
+  const event = buildOrganizerEventDraft(adminState.editingEventId
+    ? getEvents().find((item) => item.id === adminState.editingEventId)
+    : null);
+  if (!event.title) {
+    document.getElementById('evTitle')?.focus();
+    showToast('Add a title to preview this post.', 'adminToast', 'adminToastText');
+    return;
+  }
+  const previewRoot = document.getElementById('eventPreviewRoot');
+  if (!previewRoot) return;
+  previewRoot.innerHTML = renderOrganizerPostPreview(event);
+  window.lucide?.createIcons?.();
+}
+
+function closeOrganizerPreview() {
+  const previewRoot = document.getElementById('eventPreviewRoot');
+  if (previewRoot) previewRoot.innerHTML = '';
+}
+
 async function handlePublishEvent(e) {
   e.preventDefault();
   if (!adminState.auth.authenticated || (adminState.auth.role !== 'SUPER_ADMIN' && adminState.auth.status !== 'APPROVED')) {
@@ -3308,107 +3943,38 @@ async function handlePublishEvent(e) {
     return;
   }
 
-  const title = document.getElementById('evTitle').value.trim();
-  const category = document.getElementById('evCategory').value;
-  const type = document.getElementById('evType').value;
-  const campaignType = document.getElementById('evCampaignType').value;
-  const dateISO = document.getElementById('evDateTime').value;
-  const applicationDeadline = document.getElementById('evDeadline').value;
-  const capacity = Number(document.getElementById('evCapacity').value) || 100;
-  const venue = document.getElementById('evVenue').value.trim();
-  const city = document.getElementById('evCity').value.trim();
-  const prizeOrPerk = document.getElementById('evPerks').value.trim();
-  const approvalMode = document.getElementById('evApprovalMode').value;
-  const overview = document.getElementById('evOverview').value.trim();
-  const passMode = document.getElementById('evPassMode').value;
-  const ctaLabel = document.getElementById('evCtaLabel').value.trim() || 'Apply Now';
-  const customQuestions = adminState.customFormQuestions.map((question) => ({
-    ...question,
-    label: question.label.trim(),
-    options: ['select', 'multi_select'].includes(question.type)
-      ? question.options.map((option) => option.trim()).filter(Boolean)
-      : [],
-  }));
-  if (customQuestions.some((question) => !question.label)) {
-    showToast('Add a label to every custom question before publishing.', 'adminToast', 'adminToastText');
+  const draft = buildOrganizerEventDraft(editingEvent);
+  if (!draft.title) {
     if (submitButton) {
       submitButton.disabled = false;
       if (originalButtonHtml !== undefined) submitButton.innerHTML = originalButtonHtml;
     }
+    showToast('Add a title before publishing.', 'adminToast', 'adminToastText');
+    document.getElementById('evTitle')?.focus();
     return;
   }
-  if (customQuestions.some((question) => ['select', 'multi_select'].includes(question.type) && !question.options.length)) {
-    showToast('Add at least one option to every select question.', 'adminToast', 'adminToastText');
-    if (submitButton) {
-      submitButton.disabled = false;
-      if (originalButtonHtml !== undefined) submitButton.innerHTML = originalButtonHtml;
-    }
-    return;
-  }
-
-  const selectedPresets = Array.from(document.querySelectorAll('input[name="presetCommunity"]:checked'))
-    .map((cb) => PRESET_COMMUNITIES.find((p) => p.id === cb.value))
-    .filter(Boolean);
-
-  const eligibility = [
-    ...selectedPresets.map((p) => ({
-      id: p.id,
-      type: 'channel',
-      label: p.label,
-      channelHandle: p.handle,
-      url: p.url,
-      required: true,
-    })),
-    ...adminState.customCommunities.map((cc) => ({
-      id: cc.id,
-      type: 'channel',
-      label: `Join ${cc.handle} on Telegram`,
-      channelHandle: cc.handle,
-      url: cc.url,
-      required: true,
-    })),
-    ...adminState.customQuestions.map((q, idx) => ({
-      id: `q_${idx}_${Date.now().toString(36).slice(-3)}`,
-      type: 'toggle',
-      label: q,
-      required: true,
-    })),
-  ];
-
+  draft.customQuestions = draft.customQuestions.filter((question) =>
+    question.label && (!['select', 'multi_select'].includes(question.type) || question.options.length)
+  );
+  draft.customSections = draft.customSections.filter((section) => section.title.trim() && section.content.trim());
   let uploadedPoster = null;
+  let posterCleanupPath = null;
   try {
-    if (adminState.eventPosterFile) {
+    if (draft.enabledModules.poster && adminState.eventPosterFile) {
       uploadedPoster = await uploadEventPoster(adminState.eventPosterFile, adminState.auth.id);
     }
-    await saveEvent({
-      id: editingEvent?.id || slugifyId(title),
-      title,
-      category,
-      type,
-      dateISO,
-      eventDate: dateISO ? new Date(dateISO).toISOString() : null,
-      applicationDeadline: applicationDeadline ? new Date(applicationDeadline).toISOString() : null,
-      campaignType,
-      passMode,
-      ctaLabel: ctaLabel.slice(0, 40),
-      customQuestions,
-      dateDisplay: dateISO ? formatDateDisplay(dateISO) : 'TBA',
-      venue,
-      city,
-      organizer: editingEvent?.organizer || adminState.auth.orgName || adminState.auth.name || 'Kuri Creatives & Events',
-      organizerId: editingEvent?.organizerId || adminState.auth.id,
-      organizerName: editingEvent?.organizerName || adminState.auth.orgName || adminState.auth.name || 'Kuri Platform HQ',
-      featured: Boolean(editingEvent?.featured),
-      capacity,
-      applicantCount: editingEvent?.applicantCount ?? (editingEvent ? getEventApplicantCount(editingEvent.id) : 0),
-      prizeOrPerk,
-      approvalMode,
-      overview,
-      eligibility,
-      posterUrl: uploadedPoster?.url || editingEvent?.posterUrl || null,
-      posterPath: uploadedPoster?.path || editingEvent?.posterPath || null,
-      status: editingEvent?.status || 'OPEN',
-    });
+    posterCleanupPath = editingEvent?.posterPath
+      && (uploadedPoster || !draft.enabledModules.poster)
+      ? editingEvent.posterPath
+      : null;
+    draft.posterUrl = draft.enabledModules.poster
+      ? uploadedPoster?.url || editingEvent?.posterUrl || editingEvent?.bannerUrl || null
+      : null;
+    draft.bannerUrl = draft.posterUrl;
+    draft.posterPath = draft.enabledModules.poster
+      ? uploadedPoster?.path || editingEvent?.posterPath || null
+      : null;
+    await saveEvent(draft);
   } catch (error) {
     hapticNotification('error');
     let message = error.message || (editingEvent ? 'Could not update the event.' : 'Could not publish the event.');
@@ -3429,9 +3995,9 @@ async function handlePublishEvent(e) {
   }
 
   let cleanupWarning = '';
-  if (uploadedPoster?.path && editingEvent?.posterPath) {
+  if (posterCleanupPath) {
     try {
-      await deleteEventPoster(editingEvent.posterPath);
+      await deleteEventPoster(posterCleanupPath);
     } catch (error) {
       console.error('[Kuri] Event was saved, but the previous poster could not be removed:', error);
       cleanupWarning = ' Event saved, but the previous poster could not be removed.';
@@ -3441,7 +4007,7 @@ async function handlePublishEvent(e) {
   const action = editingEvent ? 'Updated' : 'Published';
   resetEventEditor();
   hapticNotification('success');
-  showToast(`${action} "${title}".${cleanupWarning}`, 'adminToast', 'adminToastText');
+  showToast(`${action} "${draft.title}".${cleanupWarning}`, 'adminToast', 'adminToastText');
   renderAdminApp();
 }
 

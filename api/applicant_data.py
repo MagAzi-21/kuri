@@ -4,7 +4,7 @@ import os
 import secrets
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import requests
 
@@ -127,7 +127,7 @@ def _validate_custom_answers(event_payload, submitted_answers):
 
     question_ids = set()
     cleaned_answers = {}
-    allowed_types = {"short_text", "long_text", "select", "multi_select", "number"}
+    allowed_types = {"short_text", "long_text", "select", "multi_select", "number", "url", "file_link"}
     for question in questions:
         if not isinstance(question, dict):
             raise ValueError("This campaign has an invalid application question.")
@@ -167,11 +167,19 @@ def _validate_custom_answers(event_payload, submitted_answers):
                 value = ""
             if not isinstance(value, str):
                 raise ValueError("Enter text for every text question.")
-            value = value.strip()[:5000 if field_type == "long_text" else 500]
+            max_length = 5000 if field_type == "long_text" else 2000 if field_type in {"url", "file_link"} else 500
+            value = value.strip()[:max_length]
             if field_type == "select":
                 options = question.get("options", [])
                 if value and (not isinstance(options, list) or value not in options):
                     raise ValueError("Select a valid option.")
+            if field_type in {"url", "file_link"} and value:
+                try:
+                    parsed_url = urlsplit(value)
+                except ValueError as exc:
+                    raise ValueError("Enter a valid HTTP or HTTPS link.") from exc
+                if parsed_url.scheme not in {"http", "https"} or not parsed_url.netloc:
+                    raise ValueError("Enter a valid HTTP or HTTPS link.")
 
         if question.get("required", False):
             is_empty = value is None or value == "" or value == []
@@ -245,7 +253,7 @@ def _handle_action(action, body, telegram_user, project_url, api_key, bot_token)
             api_key,
             project_url,
             params={
-                "select": "id,status,organizer_id,payload,campaign_type,pass_mode,cta_label,application_deadline,event_date",
+                "select": "id,status,organizer_id,payload,campaign_type,pass_mode,cta_label,application_deadline,event_date,capacity,applicant_count,enabled_modules",
                 "id": f"eq.{event_id}",
                 "status": "eq.OPEN",
                 "limit": "1",
@@ -255,6 +263,22 @@ def _handle_action(action, body, telegram_user, project_url, api_key, bot_token)
             raise ValueError("This event is no longer open for applications.")
 
         event = event_rows[0]
+        enabled_modules = event.get("enabled_modules")
+        if not isinstance(enabled_modules, dict):
+            enabled_modules = {}
+        capacity = event.get("capacity")
+        capacity_enabled = enabled_modules.get("capacity")
+        if capacity_enabled is None:
+            capacity_enabled = capacity is not None
+        if capacity_enabled and capacity is not None:
+            try:
+                capacity_limit = int(capacity)
+                applicant_count = int(event.get("applicant_count") or 0)
+            except (TypeError, ValueError) as exc:
+                raise ValueError("This event has an invalid capacity limit.") from exc
+            if applicant_count >= capacity_limit:
+                raise ValueError("This event has reached its application capacity.")
+
         deadline = event.get("application_deadline")
         if deadline:
             try:
@@ -350,10 +374,15 @@ def _handle_action(action, body, telegram_user, project_url, api_key, bot_token)
         except requests.HTTPError as exc:
             error_response = getattr(exc, "response", None)
             try:
-                error_code = error_response.json().get("code")
+                error_body = error_response.json()
+                error_code = error_body.get("code")
             except (AttributeError, ValueError):
+                error_body = {}
                 error_code = None
             if error_code != "23505":
+                error_message = error_body.get("message", "")
+                if error_code == "23514" and "capacity" in error_message.lower():
+                    raise ValueError("This event has reached its application capacity.") from exc
                 raise
             existing_application = _find_existing_application(
                 event_id,

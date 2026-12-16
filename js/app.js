@@ -1056,6 +1056,7 @@ function renderMiniAppEventDetailView(eventId) {
 
   const count = getEventApplicantCount(ev.id);
   const cap = modules.capacity && Number.isFinite(Number(ev.capacity)) && Number(ev.capacity) > 0 ? Number(ev.capacity) : null;
+  const campaignLabel = getEventBadgeText(ev) || getCampaignLabel(ev.campaignType) || 'EVENT';
   const roles = ['Frontend', 'Backend / Cloud', 'AI / ML', 'UI/UX', 'Product'];
 
   return `
@@ -1783,6 +1784,10 @@ async function checkCommunityMembership(ruleId) {
   } finally {
     appState.verifyingChannels[ruleId] = false;
     renderMiniApp();
+    const ev = getEvents().find((item) => item.id === appState.activeEventId);
+    if (ev && syncEligibilityGateStatus(ev)) {
+      document.getElementById('step2ApplicationFormWrapper')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
   }
 }
 
@@ -1841,6 +1846,7 @@ function toggleEligibilityRule(ruleId, explicitChecked) {
     if (step2Wrapper) {
       step2Wrapper.classList.remove('hidden');
       step2Wrapper.style.display = 'block';
+      step2Wrapper.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } else {
       renderMiniApp();
     }

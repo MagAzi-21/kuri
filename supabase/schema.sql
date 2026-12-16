@@ -5,7 +5,7 @@ create table if not exists public.profiles (
   org_name text not null default '',
   telegram_id bigint,
   role text not null default 'ORGANIZER'
-    check (role in ('SUPER_ADMIN', 'ORGANIZER')),
+    check (role in ('SUPER_ADMIN', 'ORGANIZER', 'DOOR_STAFF')),
   status text not null default 'PENDING'
     check (status in ('PENDING', 'APPROVED', 'SUSPENDED')),
   created_at timestamptz not null default now(),
@@ -267,6 +267,22 @@ as $$
   );
 $$;
 
+create or replace function public.is_door_staff()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public, auth, pg_temp
+as $$
+  select exists (
+    select 1
+    from public.profiles p
+    where p.id = auth.uid()
+      and p.role = 'DOOR_STAFF'
+      and p.status = 'APPROVED'
+  );
+$$;
+
 create or replace function public.set_organizer_status(
   target_profile_id uuid,
   new_status text
@@ -290,10 +306,10 @@ begin
   update public.profiles
   set status = new_status
   where id = target_profile_id
-    and role = 'ORGANIZER';
+    and role in ('ORGANIZER', 'DOOR_STAFF');
 
   if not found then
-    raise exception 'Organizer account not found'
+    raise exception 'Staff account not found'
       using errcode = 'P0002';
   end if;
 end;
@@ -307,16 +323,16 @@ set search_path = public, auth, pg_temp
 as $$
 begin
   if not public.is_super_admin() then
-    raise exception 'Only a Super Admin may remove organizers'
+    raise exception 'Only a Super Admin may remove staff accounts'
       using errcode = '42501';
   end if;
 
   delete from public.profiles
   where id = target_profile_id
-    and role = 'ORGANIZER';
+    and role in ('ORGANIZER', 'DOOR_STAFF');
 
   if not found then
-    raise exception 'Organizer account not found'
+    raise exception 'Staff account not found'
       using errcode = 'P0002';
   end if;
 end;
@@ -713,10 +729,12 @@ grant all on public.profiles, public.events, public.applications, public.applica
 
 revoke all on function public.is_super_admin() from public, anon, authenticated;
 revoke all on function public.is_approved_staff() from public, anon, authenticated;
+revoke all on function public.is_door_staff() from public, anon, authenticated;
 revoke all on function public.set_organizer_status(uuid, text) from public, anon, authenticated;
 revoke all on function public.remove_organizer(uuid) from public, anon, authenticated;
 grant execute on function public.is_super_admin() to authenticated;
 grant execute on function public.is_approved_staff() to authenticated;
+grant execute on function public.is_door_staff() to authenticated;
 grant execute on function public.set_organizer_status(uuid, text) to authenticated;
 grant execute on function public.remove_organizer(uuid) to authenticated;
 
@@ -801,6 +819,27 @@ drop policy if exists applications_delete_super_admin on public.applications;
 create policy applications_delete_super_admin
   on public.applications for delete to authenticated
   using (public.is_super_admin());
+
+drop policy if exists applications_read_door_staff on public.applications;
+create policy applications_read_door_staff
+  on public.applications for select to authenticated
+  using (
+    public.is_door_staff()
+    and status in ('APPROVED', 'CHECKED_IN')
+  );
+
+drop policy if exists applications_update_door_staff on public.applications;
+create policy applications_update_door_staff
+  on public.applications for update to authenticated
+  using (
+    public.is_door_staff()
+    and status = 'APPROVED'
+  )
+  with check (
+    public.is_door_staff()
+    and status = 'CHECKED_IN'
+    and checked_in = true
+  );
 
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values (

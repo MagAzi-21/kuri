@@ -10,6 +10,7 @@ const {
   getOrganizers,
   updateOrganizerStatus,
   deleteOrganizer,
+  createStaffAccount,
   getApplications,
   saveApplication,
   updateApplicationStatus,
@@ -2205,18 +2206,23 @@ function renderAdminSignInGate() {
 
 function getAdminScopeData() {
   const isSuperAdmin = adminState.auth.role === 'SUPER_ADMIN';
+  const isDoorStaff = adminState.auth.role === 'DOOR_STAFF';
   const allEvents = getEvents();
   const allApps = getApplications();
 
   const visibleEvents = isSuperAdmin
     ? allEvents
-    : allEvents.filter((e) => e.organizerId === adminState.auth.id);
+    : isDoorStaff
+      ? allEvents.filter((e) => e.status === 'OPEN')
+      : allEvents.filter((e) => e.organizerId === adminState.auth.id);
 
   const visibleApps = isSuperAdmin
     ? allApps
-    : allApps.filter((a) => a.organizerId === adminState.auth.id);
+    : isDoorStaff
+      ? allApps.filter((a) => ['APPROVED', 'CHECKED_IN'].includes(a.status))
+      : allApps.filter((a) => a.organizerId === adminState.auth.id);
 
-  return { isSuperAdmin, visibleEvents, visibleApps };
+  return { isSuperAdmin, isDoorStaff, visibleEvents, visibleApps };
 }
 
 function getStudioModules(event) {
@@ -2927,22 +2933,72 @@ function renderAdminOrganizersTab() {
         : 'bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800/70';
 
   return `
-    <div class="space-y-4">
+    <div class="space-y-5">
       <div class="kuri-surface border rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div>
-          <h2 class="text-sm font-extrabold uppercase tracking-wider kuri-text-primary">Organizers &amp; Permissions (${organizers.length})</h2>
-          <p class="text-xs kuri-text-secondary">Approve, suspend, or remove partner hosts across the platform.</p>
+          <h2 class="text-sm font-extrabold uppercase tracking-wider kuri-text-primary">Staff &amp; Permissions (${organizers.length})</h2>
+          <p class="text-xs kuri-text-secondary">Create instant staff accounts (no email confirmation) or manage pending organizers.</p>
         </div>
         <span class="text-[10px] font-mono uppercase tracking-wider text-[#D20000] dark:text-[#E10600]">Super Admin Only</span>
       </div>
+
+      <form onsubmit="handleCreateStaffAccount(event)" class="kuri-card border rounded-2xl p-4 sm:p-5 space-y-3.5">
+        <div class="flex items-center justify-between gap-2 border-b border-zinc-200 dark:border-zinc-800 pb-3">
+          <div class="flex items-center gap-2">
+            <i data-lucide="user-plus" class="w-4 h-4 text-[#D20000]"></i>
+            <h3 class="text-xs font-extrabold uppercase tracking-wider kuri-text-primary">Create Staff Account (Instant Access)</h3>
+          </div>
+          <span class="text-[10px] font-mono text-emerald-600 dark:text-emerald-400">No Email Confirm</span>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          <div>
+            <label for="newStaffRole" class="block text-[11px] font-semibold kuri-text-secondary mb-1">Access Role</label>
+            <select id="newStaffRole" class="w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none">
+              <option value="DOOR_STAFF">Door Check-In Staff (Scanner Only)</option>
+              <option value="ORGANIZER">Event Organizer (Full Organizer)</option>
+            </select>
+          </div>
+          <div>
+            <label for="newStaffName" class="block text-[11px] font-semibold kuri-text-secondary mb-1">Full Name</label>
+            <input id="newStaffName" type="text" required placeholder="e.g. Gate Team 1" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none" />
+          </div>
+          <div>
+            <label for="newStaffOrg" class="block text-[11px] font-semibold kuri-text-secondary mb-1">Team / Organization</label>
+            <input id="newStaffOrg" type="text" placeholder="e.g. Kuri Door Team" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none" />
+          </div>
+          <div>
+            <label for="newStaffEmail" class="block text-[11px] font-semibold kuri-text-secondary mb-1">Login Email</label>
+            <input id="newStaffEmail" type="email" required placeholder="e.g. gate1@kuri.app" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none" />
+          </div>
+          <div>
+            <label for="newStaffTgId" class="block text-[11px] font-semibold kuri-text-secondary mb-1">Telegram ID <span class="font-normal">(optional)</span></label>
+            <input id="newStaffTgId" type="text" inputmode="numeric" placeholder="e.g. 7474694472" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs font-mono outline-none" />
+          </div>
+          <div>
+            <label for="newStaffPassword" class="block text-[11px] font-semibold kuri-text-secondary mb-1">Password (min 8 chars)</label>
+            <div class="flex gap-1.5">
+              <input id="newStaffPassword" type="text" required minlength="8" placeholder="Min 8 characters" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs font-mono outline-none" />
+              <button type="button" onclick="generateStaffPassword()" class="px-3 rounded-xl kuri-surface border text-[11px] font-bold kuri-text-primary hover:opacity-85 shrink-0">Gen</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex justify-end">
+          <button id="createStaffSubmitBtn" type="submit" class="w-full sm:w-auto px-5 py-2.5 min-h-[44px] rounded-xl bg-[#D20000] hover:bg-[#B91C1C] dark:hover:bg-[#E10600] text-white text-xs font-bold inline-flex items-center justify-center gap-2 transition">
+            <i data-lucide="plus" class="w-4 h-4"></i>
+            <span>Create &amp; Activate Account</span>
+          </button>
+        </div>
+      </form>
 
       ${
         organizers.length === 0
           ? `
         <div class="kuri-surface border rounded-2xl p-10 text-center space-y-2">
           <i data-lucide="user-check" class="w-7 h-7 text-zinc-500 mx-auto"></i>
-          <div class="text-sm font-bold kuri-text-primary">No Organizer Applications Yet</div>
-          <p class="text-xs kuri-text-secondary">Partner hosts can request access via "Apply as Organizer" on the Sign-In screen.</p>
+          <div class="text-sm font-bold kuri-text-primary">No Staff or Organizer Accounts Yet</div>
+          <p class="text-xs kuri-text-secondary">Use the instant form above to create Door Check-In Staff or Event Organizers.</p>
         </div>
       `
           : `
@@ -2950,19 +3006,23 @@ function renderAdminOrganizersTab() {
           ${organizers
             .map((org) => {
               const evCount = allEvents.filter((e) => e.organizerId === org.id).length;
+              const isDoor = org.role === 'DOOR_STAFF';
               return `
               <div class="kuri-card border rounded-2xl p-4 space-y-3">
                 <div class="flex items-start justify-between gap-2">
                   <div class="min-w-0">
+                    <div class="flex flex-wrap items-center gap-1.5 mb-1">
+                      <span class="px-2 py-0.5 rounded text-[9px] font-mono font-bold uppercase ${isDoor ? 'bg-[#D20000]/10 text-[#D20000] border border-[#D20000]/30' : 'kuri-surface border kuri-text-secondary'}">${isDoor ? 'DOOR CHECK-IN' : 'ORGANIZER'}</span>
+                    </div>
                     <div class="text-sm font-extrabold kuri-text-primary truncate">${escapeHtml(org.orgName)}</div>
-                    <div class="text-xs kuri-text-secondary truncate">${escapeHtml(org.name)} • <span class="font-mono">TG ${escapeHtml(org.tgId)}</span></div>
+                    <div class="text-xs kuri-text-secondary truncate">${escapeHtml(org.name)}${org.email ? ` • ${escapeHtml(org.email)}` : ''}${org.tgId ? ` • <span class="font-mono">TG ${escapeHtml(org.tgId)}</span>` : ''}</div>
                   </div>
                   <span class="px-2.5 py-1 rounded-full text-[10px] font-mono font-bold shrink-0 ${orgBadgeClass(org.status)}">${escapeHtml(org.status)}</span>
                 </div>
 
                 <div class="flex items-center justify-between text-xs kuri-surface border rounded-xl px-3 py-2">
-                  <span class="kuri-text-secondary">Published Events</span>
-                  <span class="font-mono font-bold kuri-text-primary">${evCount}</span>
+                  <span class="kuri-text-secondary">${isDoor ? 'Access Scope' : 'Published Events'}</span>
+                  <span class="font-mono font-bold kuri-text-primary">${isDoor ? 'Scanner Only (Open Events)' : evCount}</span>
                 </div>
 
                 <div class="grid grid-cols-3 gap-2">
@@ -3213,23 +3273,33 @@ function renderAdminApp() {
     return;
   }
 
-  const { isSuperAdmin, visibleEvents, visibleApps } = getAdminScopeData();
+  const { isSuperAdmin, isDoorStaff, visibleEvents, visibleApps } = getAdminScopeData();
 
-  const tabs = [
-    { id: 'events', label: 'Publish & Manage', icon: 'calendar-plus' },
-    { id: 'applicants', label: 'Applicant Queue', icon: 'users' },
-    { id: 'scanner', label: 'Door Check-In', icon: 'scan-line' },
-    ...(isSuperAdmin ? [{ id: 'organizers', label: 'Organizers & Permissions', icon: 'shield' }] : []),
-  ];
+  const tabs = isDoorStaff
+    ? [{ id: 'scanner', label: 'Door Check-In', icon: 'scan-line' }]
+    : [
+        { id: 'events', label: 'Publish & Manage', icon: 'calendar-plus' },
+        { id: 'applicants', label: 'Applicant Queue', icon: 'users' },
+        { id: 'scanner', label: 'Door Check-In', icon: 'scan-line' },
+        ...(isSuperAdmin ? [{ id: 'organizers', label: 'Organizers & Permissions', icon: 'shield' }] : []),
+      ];
 
-  if (!isSuperAdmin && adminState.activeTab === 'organizers') {
+  if (isDoorStaff) {
+    adminState.activeTab = 'scanner';
+  } else if (!isSuperAdmin && adminState.activeTab === 'organizers') {
     adminState.activeTab = 'events';
   }
 
+  const readyCheckInCount = visibleApps.filter((a) => a.status === 'APPROVED').length;
   const pendingCount = visibleApps.filter((a) => a.status === 'PENDING').length;
   const checkedInCount = visibleApps.filter((a) => a.checkedIn).length;
   const orgInitials = String(adminState.auth.name || adminState.auth.orgName || 'KO').slice(0, 2).toUpperCase();
   const isDark = document.documentElement.classList.contains('dark');
+  const roleBadgeText = isSuperAdmin
+    ? 'SUPER ADMIN • GLOBAL ACCESS'
+    : isDoorStaff
+      ? 'DOOR CHECK-IN • SCANNER ONLY'
+      : 'ORGANIZER • SCOPED ACCESS';
 
   root.innerHTML = `
     <div class="min-h-screen w-full max-w-full overflow-x-hidden flex flex-col">
@@ -3241,7 +3311,7 @@ function renderAdminApp() {
               isSuperAdmin
                 ? 'bg-[#D20000]/10 dark:bg-[#C80000]/20 border border-[#D20000]/30 text-[#D20000] dark:text-[#E10600]'
                 : 'kuri-surface border kuri-text-secondary'
-            }">${isSuperAdmin ? 'SUPER ADMIN • GLOBAL ACCESS' : 'ORGANIZER • SCOPED ACCESS'}</span>
+            }">${roleBadgeText}</span>
           </div>
 
           <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
@@ -3267,7 +3337,7 @@ function renderAdminApp() {
             isSuperAdmin
               ? 'bg-[#D20000]/10 dark:bg-[#C80000]/20 border border-[#D20000]/30 text-[#D20000] dark:text-[#E10600]'
               : 'kuri-surface border kuri-text-secondary'
-          }">${isSuperAdmin ? 'SUPER ADMIN • GLOBAL ACCESS' : 'ORGANIZER • SCOPED ACCESS'}</span>
+          }">${roleBadgeText}</span>
           <span class="text-[10px] font-mono kuri-text-secondary truncate ml-2">${escapeHtml(adminState.auth.orgName || adminState.auth.name)}</span>
         </div>
         <div class="overflow-x-auto no-scrollbar flex gap-2">
@@ -3289,25 +3359,46 @@ function renderAdminApp() {
       </div>
 
       <div class="max-w-6xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-5 sm:space-y-6 flex-1">
-        <!-- Responsive KPI Metrics Grid (2x2 mobile, 4-col desktop) -->
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-4">
-          <div class="kuri-card border rounded-xl p-3 sm:p-3.5">
-            <div class="text-[10px] font-mono text-zinc-500 uppercase tracking-wider">Total Events</div>
-            <div class="text-xl font-extrabold font-mono kuri-text-primary mt-0.5">${visibleEvents.length}</div>
+        ${
+          isDoorStaff
+            ? `
+          <div class="grid grid-cols-3 gap-2.5 sm:gap-4">
+            <div class="kuri-card border rounded-xl p-3 sm:p-3.5">
+              <div class="text-[10px] font-mono text-zinc-500 uppercase tracking-wider">Open Events</div>
+              <div class="text-xl font-extrabold font-mono kuri-text-primary mt-0.5">${visibleEvents.length}</div>
+            </div>
+            <div class="kuri-card border rounded-xl p-3 sm:p-3.5">
+              <div class="text-[10px] font-mono text-zinc-500 uppercase tracking-wider">Ready to Scan</div>
+              <div class="text-xl font-extrabold font-mono text-emerald-600 dark:text-emerald-400 mt-0.5">${readyCheckInCount}</div>
+            </div>
+            <div class="kuri-card border rounded-xl p-3 sm:p-3.5">
+              <div class="text-[10px] font-mono text-zinc-500 uppercase tracking-wider">Checked In</div>
+              <div class="text-xl font-extrabold font-mono text-[#D20000] dark:text-[#E10600] mt-0.5">${checkedInCount}</div>
+            </div>
           </div>
-          <div class="kuri-card border rounded-xl p-3 sm:p-3.5">
-            <div class="text-[10px] font-mono text-zinc-500 uppercase tracking-wider">Total Applicants</div>
-            <div class="text-xl font-extrabold font-mono kuri-text-primary mt-0.5">${visibleApps.length}</div>
+        `
+            : `
+          <!-- Responsive KPI Metrics Grid (2x2 mobile, 4-col desktop) -->
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-4">
+            <div class="kuri-card border rounded-xl p-3 sm:p-3.5">
+              <div class="text-[10px] font-mono text-zinc-500 uppercase tracking-wider">Total Events</div>
+              <div class="text-xl font-extrabold font-mono kuri-text-primary mt-0.5">${visibleEvents.length}</div>
+            </div>
+            <div class="kuri-card border rounded-xl p-3 sm:p-3.5">
+              <div class="text-[10px] font-mono text-zinc-500 uppercase tracking-wider">Total Applicants</div>
+              <div class="text-xl font-extrabold font-mono kuri-text-primary mt-0.5">${visibleApps.length}</div>
+            </div>
+            <div class="kuri-card border rounded-xl p-3 sm:p-3.5">
+              <div class="text-[10px] font-mono text-zinc-500 uppercase tracking-wider">Pending Review</div>
+              <div class="text-xl font-extrabold font-mono text-amber-600 dark:text-amber-400 mt-0.5">${pendingCount}</div>
+            </div>
+            <div class="kuri-card border rounded-xl p-3 sm:p-3.5">
+              <div class="text-[10px] font-mono text-zinc-500 uppercase tracking-wider">Checked In</div>
+              <div class="text-xl font-extrabold font-mono text-[#D20000] dark:text-[#E10600] mt-0.5">${checkedInCount}</div>
+            </div>
           </div>
-          <div class="kuri-card border rounded-xl p-3 sm:p-3.5">
-            <div class="text-[10px] font-mono text-zinc-500 uppercase tracking-wider">Pending Review</div>
-            <div class="text-xl font-extrabold font-mono text-amber-600 dark:text-amber-400 mt-0.5">${pendingCount}</div>
-          </div>
-          <div class="kuri-card border rounded-xl p-3 sm:p-3.5">
-            <div class="text-[10px] font-mono text-zinc-500 uppercase tracking-wider">Checked In</div>
-            <div class="text-xl font-extrabold font-mono text-[#D20000] dark:text-[#E10600] mt-0.5">${checkedInCount}</div>
-          </div>
-        </div>
+        `
+        }
 
         <!-- Desktop Tabs -->
         <div class="hidden md:flex flex-wrap gap-2 border-b border-zinc-200 dark:border-zinc-900 pb-4">
@@ -3328,13 +3419,15 @@ function renderAdminApp() {
         </div>
 
         ${
-          adminState.activeTab === 'events'
-            ? renderAdminEventsTab(visibleEvents, isSuperAdmin)
-            : adminState.activeTab === 'applicants'
-              ? renderAdminApplicantsTab(visibleEvents, visibleApps, isSuperAdmin)
-              : adminState.activeTab === 'organizers' && isSuperAdmin
-                ? renderAdminOrganizersTab()
-                : renderAdminScannerTab(visibleEvents, visibleApps)
+          isDoorStaff
+            ? renderAdminScannerTab(visibleEvents, visibleApps)
+            : adminState.activeTab === 'events'
+              ? renderAdminEventsTab(visibleEvents, isSuperAdmin)
+              : adminState.activeTab === 'applicants'
+                ? renderAdminApplicantsTab(visibleEvents, visibleApps, isSuperAdmin)
+                : adminState.activeTab === 'organizers' && isSuperAdmin
+                  ? renderAdminOrganizersTab()
+                  : renderAdminScannerTab(visibleEvents, visibleApps)
         }
       </div>
       ${adminState.removingApplication && isSuperAdmin ? renderRemoveApplicationModal(adminState.removingApplication) : ''}
@@ -4243,10 +4336,48 @@ async function handleDeleteOrganizer(orgId) {
   if (adminState.auth.role !== 'SUPER_ADMIN') return;
   try {
     await deleteOrganizer(orgId);
-    showToast('Organizer removed', 'adminToast', 'adminToastText');
+    showToast('Staff account removed', 'adminToast', 'adminToastText');
     renderAdminApp();
   } catch (error) {
-    showToast(error.message || 'Could not remove organizer.', 'adminToast', 'adminToastText');
+    showToast(error.message || 'Could not remove the staff account.', 'adminToast', 'adminToastText');
+  }
+}
+
+function generateStaffPassword() {
+  const input = document.getElementById('newStaffPassword');
+  if (!input) return;
+  const random = Math.random().toString(36).slice(2, 6).toUpperCase()
+    + Math.floor(1000 + Math.random() * 9000);
+  input.value = `Kuri@${random}`;
+}
+
+async function handleCreateStaffAccount(e) {
+  e.preventDefault();
+  if (adminState.auth.role !== 'SUPER_ADMIN') return;
+  const submitBtn = document.getElementById('createStaffSubmitBtn');
+  if (submitBtn) {
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Creating...';
+  }
+  try {
+    const role = document.getElementById('newStaffRole')?.value || 'DOOR_STAFF';
+    const name = document.getElementById('newStaffName')?.value.trim() || '';
+    const orgName = document.getElementById('newStaffOrg')?.value.trim() || (role === 'DOOR_STAFF' ? 'Kuri Door Team' : 'Partner Organizer');
+    const email = document.getElementById('newStaffEmail')?.value.trim() || '';
+    const tgId = document.getElementById('newStaffTgId')?.value.trim() || '';
+    const password = document.getElementById('newStaffPassword')?.value || '';
+
+    const created = await createStaffAccount({ name, orgName, tgId, email, password, role });
+    hapticNotification('success');
+    showToast(`${created.role === 'DOOR_STAFF' ? 'Door Check-In' : 'Organizer'} account "${created.name}" is active immediately.`, 'adminToast', 'adminToastText');
+    renderAdminApp();
+  } catch (error) {
+    hapticNotification('error');
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.textContent = 'Create & Activate Account';
+    }
+    showToast(error.message || 'Could not create the staff account.', 'adminToast', 'adminToastText');
   }
 }
 
@@ -4674,6 +4805,8 @@ Object.assign(window, {
   setOrganizerFilter,
   handleUpdateOrganizerStatus,
   handleDeleteOrganizer,
+  generateStaffPassword,
+  handleCreateStaffAccount,
   setApplicantEventFilter,
   setApplicantStatusFilter,
   handleUpdateAppStatus,

@@ -495,16 +495,18 @@
   }
 
   async function updateApplicationStatus(passId, status) {
-    if (!['APPROVED', 'REJECTED'].includes(status)) {
-      throw new Error('Applications can only be approved or rejected from the pending state.');
+    if (!['PENDING', 'APPROVED', 'REJECTED'].includes(status)) {
+      throw new Error('Applications can only be set to Pending, Approved, or Rejected.');
     }
 
     const client = requireSupabase();
+    const apps = getApplications();
+    const existingApp = apps.find((item) => item.passId === passId);
+    const previousStatus = existingApp?.status || null;
     let data;
     if (status === 'APPROVED') {
-      const application = getApplications().find((item) => item.passId === passId);
-      const event = application
-        ? getEvents().find((item) => item.id === application.eventId)
+      const event = existingApp
+        ? getEvents().find((item) => item.id === existingApp.eventId)
         : null;
       const statusOnly = event?.passMode === 'status_only';
       const attempts = statusOnly ? 1 : 5;
@@ -512,10 +514,9 @@
         const passCode = statusOnly ? null : generateApplicationPassCode();
         const result = await client
           .from('applications')
-          .update({ status: 'APPROVED', pass_code: passCode })
+          .update({ status: 'APPROVED', pass_code: passCode, checked_in: false, checked_in_at: null })
           .eq('pass_id', passId)
-          .eq('status', 'PENDING')
-          .is('pass_code', null)
+          .in('status', ['PENDING', 'REJECTED'])
           .select('*')
           .maybeSingle();
         if (result.error?.code === '23505' && attempt < 4) continue;
@@ -526,28 +527,42 @@
     } else {
       const result = await client
         .from('applications')
-        .update({ status: 'REJECTED', pass_code: null })
+        .update({ status, pass_code: null, checked_in: false, checked_in_at: null })
         .eq('pass_id', passId)
-        .eq('status', 'PENDING')
-        .is('pass_code', null)
+        .in('status', ['PENDING', 'APPROVED', 'REJECTED'])
+        .neq('status', status)
         .select('*')
         .maybeSingle();
       throwOnSupabaseError(result.error);
       data = result.data;
     }
-    if (!data) throw new Error('This application is no longer pending or has already been reviewed.');
+    if (!data) throw new Error('This application could not be updated (it may already have that status or be checked in).');
 
     const updated = mapApplicationRow(data);
-    const apps = getApplications();
     const target = apps.find((a) => a.passId === passId);
     if (target) Object.assign(target, updated);
     else apps.unshift(updated);
     cacheApplications(apps);
-    if (status === 'APPROVED') {
+
+    if (previousStatus && previousStatus !== status && updated.eventId) {
+      const events = getEvents();
+      const targetEvent = events.find((item) => String(item.id) === String(updated.eventId));
+      if (targetEvent) {
+        if (previousStatus === 'REJECTED' && status !== 'REJECTED') {
+          targetEvent.applicantCount = (Number(targetEvent.applicantCount) || 0) + 1;
+          cacheEvents(events);
+        } else if (previousStatus !== 'REJECTED' && status === 'REJECTED') {
+          targetEvent.applicantCount = Math.max(0, (Number(targetEvent.applicantCount) || 0) - 1);
+          cacheEvents(events);
+        }
+      }
+    }
+
+    if (status === 'APPROVED' || previousStatus === 'APPROVED') {
       try {
         await notifyApprovedApplicant(passId);
       } catch (error) {
-        throw new Error(`Application approved, but Telegram notification failed: ${error.message}`);
+        throw new Error(`Application updated, but Telegram notification failed: ${error.message}`);
       }
     }
     return updated;

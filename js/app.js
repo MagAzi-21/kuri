@@ -2731,11 +2731,17 @@ function renderAdminApplicantsTab(visibleEvents, visibleApps, isSuperAdmin) {
               </div>
 
               ${renderApplicantAnswers(app)}
-              ${(app.status === 'PENDING' || isSuperAdmin) ? `
+              ${(app.status !== 'CHECKED_IN' || isSuperAdmin) ? `
                 <div class="flex flex-wrap gap-2">
                   ${app.status === 'PENDING' ? `
                     <button type="button" onclick="handleUpdateAppStatus('${escapeHtml(app.passId)}', 'APPROVED')" class="flex-1 py-2.5 min-h-[44px] rounded-xl bg-emerald-50 dark:bg-emerald-600/20 hover:bg-emerald-100 dark:hover:bg-emerald-600/30 border border-emerald-200 dark:border-emerald-700/50 text-emerald-700 dark:text-emerald-300 text-xs font-bold transition active:scale-95">Approve</button>
                     <button type="button" onclick="handleUpdateAppStatus('${escapeHtml(app.passId)}', 'REJECTED')" class="flex-1 py-2.5 min-h-[44px] rounded-xl kuri-surface hover:opacity-85 border kuri-text-secondary text-xs font-bold transition active:scale-95">Reject</button>
+                  ` : app.status === 'APPROVED' ? `
+                    <button type="button" onclick="handleUpdateAppStatus('${escapeHtml(app.passId)}', 'PENDING')" class="flex-1 py-2.5 min-h-[44px] rounded-xl kuri-surface hover:opacity-85 border kuri-text-primary text-xs font-bold transition active:scale-95">Move to Pending</button>
+                    <button type="button" onclick="handleUpdateAppStatus('${escapeHtml(app.passId)}', 'REJECTED')" class="flex-1 py-2.5 min-h-[44px] rounded-xl bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-950 border border-amber-200 dark:border-amber-800/60 text-amber-700 dark:text-amber-300 text-xs font-bold transition active:scale-95">Revoke &amp; Reject</button>
+                  ` : app.status === 'REJECTED' ? `
+                    <button type="button" onclick="handleUpdateAppStatus('${escapeHtml(app.passId)}', 'APPROVED')" class="flex-1 py-2.5 min-h-[44px] rounded-xl bg-emerald-50 dark:bg-emerald-600/20 hover:bg-emerald-100 dark:hover:bg-emerald-600/30 border border-emerald-200 dark:border-emerald-700/50 text-emerald-700 dark:text-emerald-300 text-xs font-bold transition active:scale-95">Re-Approve</button>
+                    <button type="button" onclick="handleUpdateAppStatus('${escapeHtml(app.passId)}', 'PENDING')" class="flex-1 py-2.5 min-h-[44px] rounded-xl kuri-surface hover:opacity-85 border kuri-text-secondary text-xs font-bold transition active:scale-95">Move to Pending</button>
                   ` : ''}
                   ${isSuperAdmin ? `
                     <button type="button" onclick="confirmRemoveApplication('${escapeHtml(app.passId)}')" class="w-full py-2.5 px-3 min-h-[44px] rounded-xl bg-red-50 dark:bg-red-950/40 hover:bg-red-100 dark:hover:bg-red-950 border border-red-200 dark:border-red-900/60 text-red-600 dark:text-red-400 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition active:scale-95">
@@ -2792,6 +2798,12 @@ function renderAdminApplicantsTab(visibleEvents, visibleApps, isSuperAdmin) {
                       ${app.status === 'PENDING' ? `
                         <button type="button" onclick="handleUpdateAppStatus('${escapeHtml(app.passId)}', 'APPROVED')" class="px-3 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-600/20 hover:bg-emerald-100 dark:hover:bg-emerald-600/30 border border-emerald-200 dark:border-emerald-700/50 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold transition">Approve</button>
                         <button type="button" onclick="handleUpdateAppStatus('${escapeHtml(app.passId)}', 'REJECTED')" class="px-3 py-1.5 rounded-lg kuri-surface hover:opacity-85 border kuri-text-secondary text-[11px] font-bold transition">Reject</button>
+                      ` : app.status === 'APPROVED' ? `
+                        <button type="button" onclick="handleUpdateAppStatus('${escapeHtml(app.passId)}', 'PENDING')" class="px-3 py-1.5 rounded-lg kuri-surface hover:opacity-85 border kuri-text-primary text-[11px] font-bold transition">Move to Pending</button>
+                        <button type="button" onclick="handleUpdateAppStatus('${escapeHtml(app.passId)}', 'REJECTED')" class="px-3 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-950 border border-amber-200 dark:border-amber-800/60 text-amber-700 dark:text-amber-300 text-[11px] font-bold transition">Revoke &amp; Reject</button>
+                      ` : app.status === 'REJECTED' ? `
+                        <button type="button" onclick="handleUpdateAppStatus('${escapeHtml(app.passId)}', 'APPROVED')" class="px-3 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-600/20 hover:bg-emerald-100 dark:hover:bg-emerald-600/30 border border-emerald-200 dark:border-emerald-700/50 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold transition">Re-Approve</button>
+                        <button type="button" onclick="handleUpdateAppStatus('${escapeHtml(app.passId)}', 'PENDING')" class="px-3 py-1.5 rounded-lg kuri-surface hover:opacity-85 border kuri-text-secondary text-[11px] font-bold transition">Move to Pending</button>
                       ` : ''}
                       ${isSuperAdmin ? `
                         <button type="button" onclick="confirmRemoveApplication('${escapeHtml(app.passId)}')" class="px-3 py-1.5 rounded-lg bg-red-50 dark:bg-red-950/40 hover:bg-red-100 dark:hover:bg-red-950 border border-red-200 dark:border-red-900/60 text-red-600 dark:text-red-400 text-[11px] font-bold inline-flex items-center gap-1 transition">
@@ -4396,7 +4408,11 @@ async function handleUpdateAppStatus(passId, status) {
     await updateApplicationStatus(passId, status);
     hapticNotification(status === 'APPROVED' ? 'success' : 'warning');
     showToast(
-      status === 'APPROVED' ? 'Application approved and entry pass unlocked.' : 'Application rejected.',
+      status === 'APPROVED'
+        ? 'Application approved and entry pass unlocked.'
+        : status === 'PENDING'
+          ? 'Application moved back to Pending Review.'
+          : 'Application rejected.',
       'adminToast',
       'adminToastText'
     );

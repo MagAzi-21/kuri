@@ -90,8 +90,8 @@ module.exports = async function handler(req, res) {
     if (profile.role !== "SUPER_ADMIN" && application.organizer_id !== profile.id) {
       return respond(res, 403, { error: "You cannot notify applicants for this event." });
     }
-    if (application.status !== "APPROVED") {
-      return respond(res, 409, { error: "Only approved applications can be notified." });
+    if (!["APPROVED", "REJECTED", "PENDING"].includes(application.status)) {
+      return respond(res, 409, { error: "Only pending, approved, or rejected applications can be notified." });
     }
 
     const payload = application.payload && typeof application.payload === "object"
@@ -111,7 +111,8 @@ module.exports = async function handler(req, res) {
     const campaignType = event?.campaign_type || payload.campaignType || "event";
     const hasValidPassCode = typeof application.pass_code === "string"
       && PASS_CODE_PATTERN.test(application.pass_code);
-    if (passMode === "status_only" ? application.pass_code !== null : !hasValidPassCode) {
+    if (application.status === "APPROVED"
+        && (passMode === "status_only" ? application.pass_code !== null : !hasValidPassCode)) {
       return respond(res, 409, {
         error: passMode === "status_only"
           ? "Status-only approvals must not have a pass code."
@@ -125,16 +126,22 @@ module.exports = async function handler(req, res) {
     const title = typeof eventPayload.title === "string" && eventPayload.title.trim()
       ? eventPayload.title.trim()
       : eventTitle;
-    const message = passMode === "status_only"
-      ? `Your application for ${title} has been approved. Open Kuri to view your updated application status.`
-      : passMode === "digital_badge"
-        ? `Your application for ${title} has been approved. Your official acceptance credential is now available.\nCredential ID: ${application.pass_code}`
-        : `Your application for ${title} has been approved. Your QR entry pass is now unlocked.\nPass code: ${application.pass_code}`;
-    const buttonText = passMode === "status_only"
-      ? "View Application Status"
-      : passMode === "digital_badge" || isRecruitment
-        ? "View Acceptance Credential"
-        : "View My QR Pass";
+    const message = application.status === "APPROVED"
+      ? (passMode === "status_only"
+        ? `Your application for ${title} has been approved. Open Kuri to view your updated application status.`
+        : passMode === "digital_badge"
+          ? `Your application for ${title} has been approved. Your official acceptance credential is now available.\nCredential ID: ${application.pass_code}`
+          : `Your application for ${title} has been approved. Your QR entry pass is now unlocked.\nPass code: ${application.pass_code}`)
+      : application.status === "PENDING"
+        ? `Update on your application for ${title}: your status has been moved back to Under Review by the organizer.`
+        : `Update on your application for ${title}: your application was not approved at this time.`;
+    const buttonText = application.status === "APPROVED"
+      ? (passMode === "status_only"
+        ? "View Application Status"
+        : passMode === "digital_badge" || isRecruitment
+          ? "View Acceptance Credential"
+          : "View My QR Pass")
+      : "View Application Status";
     const telegramResponse = await fetch(
       `https://api.telegram.org/bot${botToken}/sendMessage`,
       {

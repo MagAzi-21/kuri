@@ -560,6 +560,25 @@ create trigger applications_claim_submission_key
   before insert or update on public.applications
   for each row execute procedure public.claim_application_submission_key();
 
+create or replace function public.release_application_submission_key()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  delete from public.application_submission_keys
+  where event_id = old.event_id
+    and tg_id = old.tg_id;
+  return old;
+end;
+$$;
+
+drop trigger if exists applications_release_submission_key on public.applications;
+create trigger applications_release_submission_key
+  after delete on public.applications
+  for each row execute procedure public.release_application_submission_key();
+
 drop trigger if exists applications_enforce_event_capacity on public.applications;
 create trigger applications_enforce_event_capacity
   before insert on public.applications
@@ -679,13 +698,15 @@ revoke all on function public.claim_application_submission_key()
   from public, anon, authenticated;
 revoke all on function public.require_qr_entry_for_checkin()
   from public, anon, authenticated;
+revoke all on function public.release_application_submission_key()
+  from public, anon, authenticated;
 grant execute on function public.claim_application_submission_key()
   to service_role;
 
 grant select on public.profiles to authenticated;
 grant update (full_name, org_name, telegram_id) on public.profiles to authenticated;
 grant select, insert, update, delete on public.events to authenticated;
-grant select, insert, update (status, pass_code, checked_in, checked_in_at) on public.applications to authenticated;
+grant select, insert, update (status, pass_code, checked_in, checked_in_at), delete on public.applications to authenticated;
 grant select on public.events to anon;
 grant all on public.profiles, public.events, public.applications, public.applicant_profiles
   to service_role;
@@ -775,6 +796,11 @@ create policy applications_update_staff_scope
     public.is_approved_staff()
     and (public.is_super_admin() or organizer_id = auth.uid()::text)
   );
+
+drop policy if exists applications_delete_super_admin on public.applications;
+create policy applications_delete_super_admin
+  on public.applications for delete to authenticated
+  using (public.is_super_admin());
 
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values (

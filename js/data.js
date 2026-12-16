@@ -535,6 +535,55 @@ async function markApplicationCheckedIn(passCode) {
   return updated;
 }
 
+async function removeApplication(applicationId, eventId) {
+  const auth = window.KuriNewAuth?.getCurrentAuth?.();
+  const normalizedRole = String(auth?.role || '').toUpperCase();
+  if (!auth?.authenticated || normalizedRole !== 'SUPER_ADMIN') {
+    throw new Error('Only Super Admins can remove applications.');
+  }
+  if (typeof applicationId !== 'string' || !applicationId.trim()) {
+    throw new Error('A valid application ID is required.');
+  }
+
+  const { data, error } = await requireSupabase()
+    .from('applications')
+    .delete()
+    .eq('pass_id', applicationId)
+    .select('pass_id,event_id,tg_id,status');
+  throwOnSupabaseError(error);
+  if (!data?.length) {
+    throw new Error('Application was not found or you do not have permission to remove it.');
+  }
+
+  const removed = data[0];
+  const resolvedEventId = eventId || removed.event_id;
+  const remainingApps = getApplications().filter(
+    (app) => String(app.passId) !== String(applicationId)
+  );
+  cacheApplications(remainingApps);
+
+  if (removed.tg_id !== undefined && removed.tg_id !== null) {
+    const userLocalPasses = readJson(passesKey(removed.tg_id), []);
+    if (Array.isArray(userLocalPasses)) {
+      writeJson(
+        passesKey(removed.tg_id),
+        userLocalPasses.filter((app) => String(app.passId) !== String(applicationId))
+      );
+    }
+  }
+
+  if (resolvedEventId && removed.status !== 'REJECTED') {
+    const events = getEvents();
+    const targetEvent = events.find((item) => String(item.id) === String(resolvedEventId));
+    if (targetEvent) {
+      targetEvent.applicantCount = Math.max(0, (Number(targetEvent.applicantCount) || 0) - 1);
+      cacheEvents(events);
+    }
+  }
+
+  return removed;
+}
+
 function getEventApplicantCount(eventId) {
   const event = getEvents().find((item) => item.id === eventId);
   const cachedCount = getApplications().filter(
@@ -591,6 +640,11 @@ async function saveUserProfile(tgId, profile) {
 
 function getUserPasses(tgId) {
   const allApps = getApplications().filter((a) => String(a.tgId) === String(tgId));
+  if (window.KuriNewTelegram?.getInitData?.()) {
+    return [...allApps].sort(
+      (a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0)
+    );
+  }
   const localPasses = readJson(passesKey(tgId), []);
   const byId = new Map();
 
@@ -854,6 +908,7 @@ window.KuriNewData = {
   getApplications,
   saveApplication,
   updateApplicationStatus,
+  removeApplication,
   markApplicationCheckedIn,
   getEventApplicantCount,
   loadUserProfile,

@@ -931,33 +931,51 @@ function renderMiniAppRunsView() {
   `;
 }
 
+function normalizeCustomQuestionOptions(rawOptions) {
+  if (Array.isArray(rawOptions)) {
+    return rawOptions.map((option) => String(option ?? '').trim()).filter(Boolean);
+  }
+  if (typeof rawOptions === 'string') {
+    return rawOptions.split(',').map((option) => option.trim()).filter(Boolean);
+  }
+  return [];
+}
+
 function renderApplicationCustomFields(event) {
-  const questions = Array.isArray(event.customQuestions) ? event.customQuestions : [];
-  return questions.map((question) => {
-    const id = escapeHtml(question.id);
+  const rawQuestions = Array.isArray(event?.customQuestions)
+    ? event.customQuestions
+    : Array.isArray(event?.custom_questions)
+      ? event.custom_questions
+      : [];
+  return rawQuestions.map((rawQuestion, index) => {
+    const question = rawQuestion && typeof rawQuestion === 'object' ? rawQuestion : { label: String(rawQuestion || '') };
+    const rawId = question.id || `q_${index}`;
+    const id = escapeHtml(rawId);
     const label = escapeHtml(question.label || 'Application question');
     const name = `customAnswer_${id}`;
-    const controlId = `app_${String(question.id || '').replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+    const controlId = `app_${String(rawId).replace(/[^a-zA-Z0-9_-]/g, '_')}`;
     const requiredLabel = question.required ? '<span class="text-[#D20000]">*</span>' : '';
     const inputClass = 'mt-1 w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none';
+    const qType = String(question.type || 'short_text').toLowerCase();
+    const options = normalizeCustomQuestionOptions(question.options);
     let control = '';
-    if (question.type === 'long_text') {
+    if (qType === 'long_text' || qType === 'textarea') {
       control = `<textarea name="${name}" maxlength="5000" rows="4" placeholder="${escapeHtml(question.placeholder || '')}" ${question.required ? 'required' : ''} class="${inputClass} resize-y"></textarea>`;
-    } else if (question.type === 'number') {
+    } else if (qType === 'number') {
       control = `<input name="${name}" type="number" step="1" placeholder="${escapeHtml(question.placeholder || '')}" ${question.required ? 'required' : ''} class="${inputClass}" />`;
-    } else if (question.type === 'select') {
+    } else if (qType === 'select' || qType === 'dropdown') {
       control = renderKuriSelect(controlId, '', [
         { value: '', label: question.placeholder || 'Choose an option' },
-        ...(question.options || []).map((option) => ({ value: option, label: option })),
+        ...options.map((option) => ({ value: option, label: option })),
       ], { name, label: question.label || 'Choose an option', className: 'mt-1' });
-    } else if (question.type === 'multi_select') {
-      control = `<div class="mt-2 flex flex-wrap gap-2">${(question.options || []).map((option, index) => `
+    } else if (qType === 'multi_select') {
+      control = `<div class="mt-2 flex flex-wrap gap-2">${options.map((option) => `
         <label class="inline-flex items-center gap-2 rounded-full kuri-card border px-3 py-2 text-xs kuri-text-primary cursor-pointer">
           <input type="checkbox" name="${name}" value="${escapeHtml(option)}" class="accent-[#D20000]" />
           <span>${escapeHtml(option)}</span>
         </label>
       `).join('')}</div>`;
-    } else if (question.type === 'url' || question.type === 'file_link') {
+    } else if (qType === 'url' || qType === 'file_link') {
       control = `<input name="${name}" type="url" maxlength="1000" placeholder="${escapeHtml(question.placeholder || 'https://')}" ${question.required ? 'required' : ''} class="${inputClass}" />`;
     } else {
       control = `<input name="${name}" type="text" maxlength="500" placeholder="${escapeHtml(question.placeholder || '')}" ${question.required ? 'required' : ''} class="${inputClass}" />`;
@@ -1160,9 +1178,7 @@ function renderMiniAppEventDetailView(eventId) {
             : ''
         }
 
-        ${
-          appState.eligibilityUnlocked || allPassed
-            ? `
+        <div id="step2ApplicationFormWrapper" class="${appState.eligibilityUnlocked || allPassed ? '' : 'hidden'}" style="padding-bottom: 96px;">
           <form onsubmit="submitApplication(event, '${escapeHtml(ev.id)}')" class="kuri-card border rounded-2xl p-4 space-y-4 fade-in">
             <div class="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 pb-3">
               <div class="flex items-center gap-2">
@@ -1247,9 +1263,7 @@ function renderMiniAppEventDetailView(eventId) {
               <span>${escapeHtml(ev.ctaLabel || 'Apply Now')}</span>
             </button>
           </form>
-        `
-            : ''
-        }
+        </div>
       `
       }
     </div>
@@ -1625,6 +1639,7 @@ function renderMiniApp() {
   if (appState.activeTab === 'passes' && !appState.activeEventId) {
     generateAllPassQRs();
   }
+  enhanceAdminSelects(viewport);
   updateMiniAppCountdown();
 }
 
@@ -1820,9 +1835,17 @@ function toggleEligibilityRule(ruleId, explicitChecked) {
 
   const ev = getEvents().find((item) => item.id === appState.activeEventId);
   const allPassed = syncEligibilityGateStatus(ev);
-  if (allPassed && !appState.eligibilityUnlocked) {
+  const step2Wrapper = document.getElementById('step2ApplicationFormWrapper');
+  if (allPassed) {
     appState.eligibilityUnlocked = true;
-    renderMiniApp();
+    if (step2Wrapper) {
+      step2Wrapper.classList.remove('hidden');
+      step2Wrapper.style.display = 'block';
+    } else {
+      renderMiniApp();
+    }
+  } else if (step2Wrapper && !appState.eligibilityUnlocked) {
+    step2Wrapper.classList.add('hidden');
   }
 }
 

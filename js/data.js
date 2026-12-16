@@ -536,7 +536,7 @@ async function markApplicationCheckedIn(passCode) {
 }
 
 async function removeApplication(applicationId, eventId) {
-  const auth = window.KuriNewAuth?.getCurrentAuth?.();
+  const auth = await window.KuriAdminAuth?.checkAdminAuth?.();
   const normalizedRole = String(auth?.role || '').toUpperCase();
   if (!auth?.authenticated || normalizedRole !== 'SUPER_ADMIN') {
     throw new Error('Only Super Admins can remove applications.');
@@ -545,17 +545,31 @@ async function removeApplication(applicationId, eventId) {
     throw new Error('A valid application ID is required.');
   }
 
-  const { data, error } = await requireSupabase()
-    .from('applications')
-    .delete()
-    .eq('pass_id', applicationId)
-    .select('pass_id,event_id,tg_id,status');
-  throwOnSupabaseError(error);
-  if (!data?.length) {
-    throw new Error('Application was not found or you do not have permission to remove it.');
+  const { data: sessionData, error: sessionError } = await requireSupabase().auth.getSession();
+  throwOnSupabaseError(sessionError);
+  const accessToken = sessionData?.session?.access_token;
+  if (!accessToken) {
+    throw new Error('Super Admin sign-in session is missing or expired.');
   }
 
-  const removed = data[0];
+  const response = await fetch('/api/remove-application', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify({
+      applicationId: applicationId.trim(),
+      eventId: eventId || null,
+    }),
+  });
+
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok || !result?.ok) {
+    throw new Error(result?.error || 'Could not remove the application.');
+  }
+
+  const removed = result.removed || { pass_id: applicationId, event_id: eventId };
   const resolvedEventId = eventId || removed.event_id;
   const remainingApps = getApplications().filter(
     (app) => String(app.passId) !== String(applicationId)

@@ -2369,6 +2369,7 @@ const adminState = {
     customQuestionId: '',
     appendMode: false,
     pasteText: '',
+    uploadedFileName: '',
     parsedWorkbook: null,
     parsedSheetNames: [],
     selectedSheet: '',
@@ -2572,6 +2573,7 @@ function resetPriorityStudio() {
     customQuestionId: '',
     appendMode: false,
     pasteText: '',
+    uploadedFileName: '',
     parsedWorkbook: null,
     parsedSheetNames: [],
     selectedSheet: '',
@@ -2702,7 +2704,8 @@ function renderPriorityQuotaBuilder(editingEvent, modules) {
   return `
     <div id="module-panel-priorityQuota" class="studio-module-panel ${enabled ? 'is-open' : ''}" aria-hidden="${!enabled}" ${enabled ? '' : 'inert'}>
       <div class="studio-module-panel-inner">
-        <div class="space-y-4">
+        <div id="priorityQuotaBody" class="space-y-4">
+          <p class="text-[11px] kuri-text-secondary">
           <p class="text-[11px] kuri-text-secondary">
             Reserve a percentage of seats for verified members (e.g. Club Members, Alumni, VIP). Upload an Excel (<span class="font-mono">.xlsx</span>), <span class="font-mono">.csv</span>, or paste a list — stored privately for server-side matching only.
           </p>
@@ -2755,6 +2758,12 @@ function renderPriorityQuotaBuilder(editingEvent, modules) {
             <div>
               <label for="evPriorityFile" class="block text-[11px] font-semibold kuri-text-secondary mb-1">Upload Excel (.xlsx / .xls) or CSV / TXT</label>
               <input id="evPriorityFile" type="file" accept=".xlsx,.xls,.csv,.txt" onchange="handlePriorityFileUpload(event)" class="w-full kuri-input border rounded-xl px-3 py-2 text-base sm:text-xs file:mr-3 file:rounded-lg file:border-0 file:bg-[#D20000]/10 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-[#D20000]" />
+              ${ps.uploadedFileName ? `
+                <div class="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-300 text-[11px] font-mono">
+                  <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5 shrink-0"></i>
+                  <span>${escapeHtml(ps.uploadedFileName)} (${ps.parsedRows.length} rows)</span>
+                </div>
+              ` : ''}
             </div>
 
             ${ps.parsedHeaders.length ? `
@@ -2829,10 +2838,22 @@ function refreshPriorityQuotaPanel() {
   const editingEvent = adminState.editingEventId
     ? getEvents().find((item) => item.id === adminState.editingEventId)
     : null;
-  const modules = getStudioModules(editingEvent);
-  const wrapper = panel.parentElement;
-  if (!wrapper) return;
-  wrapper.innerHTML = `${renderStudioModuleSwitch('priorityQuota', 'Priority quota & member list', modules.priorityQuota)}${renderPriorityQuotaBuilder(editingEvent, modules)}`;
+  const isPriorityOpen = Boolean(document.getElementById('studioModule_priorityQuota')?.checked ?? true);
+  const modules = {
+    ...getStudioModules(editingEvent),
+    capacity: Boolean(document.getElementById('studioModule_capacity')?.checked),
+    priorityQuota: isPriorityOpen,
+  };
+  const temp = document.createElement('div');
+  temp.innerHTML = renderPriorityQuotaBuilder(editingEvent, modules);
+  const nextBody = temp.querySelector('#priorityQuotaBody');
+  const currentBody = panel.querySelector('#priorityQuotaBody');
+  if (nextBody && currentBody) {
+    currentBody.innerHTML = nextBody.innerHTML;
+  }
+  panel.classList.toggle('is-open', isPriorityOpen);
+  panel.setAttribute('aria-hidden', String(!isPriorityOpen));
+  panel.inert = !isPriorityOpen;
   window.lucide?.createIcons?.();
 }
 
@@ -2881,6 +2902,7 @@ async function handlePriorityFileUpload(e) {
     const buffer = await file.arrayBuffer();
     const wb = window.XLSX.read(buffer, { type: 'array' });
     const ps = adminState.priorityStudio;
+    ps.uploadedFileName = file.name;
     ps.parsedWorkbook = wb;
     ps.parsedSheetNames = wb.SheetNames || [];
     if (ps.parsedSheetNames.length) {

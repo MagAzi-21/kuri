@@ -17,6 +17,14 @@ const {
   removeApplication,
   markApplicationCheckedIn,
   getEventApplicantCount,
+  getSocialProofGallery,
+  addSocialProofItem,
+  updateSocialProofItem,
+  deleteSocialProofItem,
+  getEventPriorityMembers,
+  saveEventPriorityMembers,
+  removeEventPriorityMember,
+  reconcileEventPriorityMatches,
   loadUserProfile,
   saveUserProfile,
   getUserPasses,
@@ -130,10 +138,11 @@ function renderEventCustomSections(event) {
     .join('');
 }
 
-function getEventScheduleLines(event) {
+function getEventScheduleLines(event, options = {}) {
   if (!getEventEnabledModules(event).schedule) return [];
+  const includeDeadline = options.includeDeadline !== false;
   const hasEventDate = Boolean(event.eventDate || event.dateISO || (!event.scheduleMode && event.dateDisplay && event.dateDisplay !== 'TBA'));
-  const hasDeadline = Boolean(event.applicationDeadline);
+  const hasDeadline = includeDeadline && Boolean(event.applicationDeadline);
   const mode = event.scheduleMode
     || (hasEventDate && hasDeadline ? 'both' : hasDeadline ? 'application_deadline' : 'event_datetime');
   const lines = [];
@@ -148,7 +157,7 @@ function getEventScheduleLines(event) {
       : formatDateDisplay(event.eventDate || event.dateISO);
     if (text) lines.push({ icon: 'calendar-days', text });
   }
-  if ((mode === 'application_deadline' || mode === 'both') && hasDeadline) {
+  if (includeDeadline && (mode === 'application_deadline' || mode === 'both') && hasDeadline) {
     const deadline = new Date(event.applicationDeadline);
     if (!Number.isNaN(deadline.getTime())) {
       lines.push({ icon: 'clock', text: `Apply by ${deadline.toLocaleDateString()}` });
@@ -165,9 +174,9 @@ function getEventLocationText(event) {
   return [event.venue, event.city].filter(Boolean).join(', ') || event.location || '';
 }
 
-function renderEventMetadata(event, className = 'text-xs kuri-text-secondary') {
+function renderEventMetadata(event, className = 'text-xs kuri-text-secondary', options = {}) {
   const lines = [
-    ...getEventScheduleLines(event),
+    ...getEventScheduleLines(event, options),
     ...(getEventLocationText(event) ? [{
       icon: 'map-pin',
       text: getEventLocationText(event),
@@ -316,6 +325,7 @@ const DEFAULT_ENABLED_MODULES = {
   schedule: true,
   location: true,
   capacity: false,
+  priorityQuota: false,
   poster: true,
   communityGate: false,
 };
@@ -334,6 +344,7 @@ function getEventEnabledModules(event) {
     schedule: Boolean(event.eventDate || event.dateISO || event.applicationDeadline || event.dateDisplay),
     location: Boolean(event.venue || event.city || event.location || event.locationText),
     capacity: event.capacity !== null && event.capacity !== undefined,
+    priorityQuota: Boolean(event.priorityConfig?.enabled || event.priority_config?.enabled),
     poster: Boolean(event.posterUrl || event.bannerUrl || event.banner_url),
     communityGate: eligibility.length > 0
       || (Array.isArray(event.required_channels) && event.required_channels.length > 0)
@@ -450,17 +461,79 @@ function renderApplicantAnswers(application) {
   `;
 }
 
+function getEventRegistrationState(event) {
+  if (!event) {
+    return { isOpen: false, statusLabel: 'CLOSED', reason: 'This event is unavailable.' };
+  }
+  const now = Date.now();
+  const deadlineMs = event.applicationDeadline ? new Date(event.applicationDeadline).getTime() : NaN;
+  const deadlinePassed = Number.isFinite(deadlineMs) && deadlineMs <= now;
+  const rawEventDate = event.scheduleMode !== 'custom_text' ? (event.eventDate || event.dateISO) : null;
+  const eventMs = rawEventDate ? new Date(rawEventDate).getTime() : NaN;
+  const eventPassed = Number.isFinite(eventMs) && eventMs <= now;
+
+  const modules = getEventEnabledModules(event);
+  const cap = modules.capacity && Number.isFinite(Number(event.capacity)) && Number(event.capacity) > 0
+    ? Number(event.capacity)
+    : null;
+  const count = getEventApplicantCount(event.id);
+  const capacityFull = cap !== null && count >= cap;
+  const isManuallyClosed = event.status !== 'OPEN';
+
+  if (eventPassed) {
+    return {
+      isOpen: false,
+      statusLabel: 'PAST EVENT',
+      reason: 'Registration is closed because this event has already taken place.',
+    };
+  }
+  if (deadlinePassed) {
+    return {
+      isOpen: false,
+      statusLabel: 'REGISTRATION CLOSED',
+      reason: 'The registration deadline for this event has passed.',
+    };
+  }
+  if (isManuallyClosed) {
+    return {
+      isOpen: false,
+      statusLabel: 'CLOSED',
+      reason: 'Registration has been closed by the organizer.',
+    };
+  }
+  if (capacityFull) {
+    return {
+      isOpen: false,
+      statusLabel: 'FULL',
+      reason: 'This event has reached its application capacity.',
+    };
+  }
+  return { isOpen: true, statusLabel: 'OPEN', reason: '' };
+}
+
 function getOpenEvents() {
   return getEvents()
-    .filter((event) => {
-      if (event.status !== 'OPEN' || !event.applicationDeadline) return event.status === 'OPEN';
-      const deadline = new Date(event.applicationDeadline).getTime();
-      return Number.isNaN(deadline) || deadline > Date.now();
-    })
+    .filter((event) => getEventRegistrationState(event).isOpen)
     .sort((a, b) => {
       const featDiff = (b.featured ? 1 : 0) - (a.featured ? 1 : 0);
       if (featDiff !== 0) return featDiff;
       return new Date(a.dateISO || 0) - new Date(b.dateISO || 0);
+    });
+}
+
+function getDisplayEvents() {
+  return getEvents()
+    .filter((event) => ['OPEN', 'CLOSED'].includes(event.status))
+    .sort((a, b) => {
+      const aOpen = getEventRegistrationState(a).isOpen ? 1 : 0;
+      const bOpen = getEventRegistrationState(b).isOpen ? 1 : 0;
+      if (bOpen !== aOpen) return bOpen - aOpen;
+      if (aOpen === 1) {
+        const featDiff = (b.featured ? 1 : 0) - (a.featured ? 1 : 0);
+        if (featDiff !== 0) return featDiff;
+        return new Date(a.dateISO || a.eventDate || 0) - new Date(b.dateISO || b.eventDate || 0);
+      }
+      return new Date(b.dateISO || b.eventDate || b.createdAt || 0) - new Date(a.dateISO || a.eventDate || a.createdAt || 0);
     });
 }
 
@@ -548,8 +621,137 @@ function initLandingScrollEffects() {
   scheduleParallaxUpdate();
 }
 
+function renderLandingGallery() {
+  const section = document.getElementById('gallery');
+  const root = document.getElementById('landingGalleryRoot');
+  if (!section || !root) return;
+
+  const items = getSocialProofGallery();
+  if (!items.length) {
+    section.classList.add('hidden');
+    root.innerHTML = '';
+    return;
+  }
+
+  section.classList.remove('hidden');
+  root.innerHTML = `
+    <div class="relative space-y-4">
+      ${items.length > 1 ? `
+        <div class="hidden sm:flex items-center justify-end gap-2">
+          <button type="button" onclick="scrollGalleryStrip(-1)" aria-label="Previous photos" class="w-9 h-9 rounded-full kuri-surface border flex items-center justify-center kuri-text-primary hover:border-[#D20000] transition">
+            <i data-lucide="chevron-left" class="w-4 h-4"></i>
+          </button>
+          <button type="button" onclick="scrollGalleryStrip(1)" aria-label="Next photos" class="w-9 h-9 rounded-full kuri-surface border flex items-center justify-center kuri-text-primary hover:border-[#D20000] transition">
+            <i data-lucide="chevron-right" class="w-4 h-4"></i>
+          </button>
+        </div>
+      ` : ''}
+
+      <div id="landingGalleryStrip" class="flex gap-4 overflow-x-auto no-scrollbar snap-x snap-mandatory pb-2">
+        ${items
+          .map(
+            (item) => `
+          <button type="button" onclick="openGalleryLightbox('${escapeHtml(item.id)}')" class="group snap-start shrink-0 w-[76vw] sm:w-[270px] lg:w-[285px] flex flex-col kuri-card border border-zinc-200 dark:border-zinc-800 rounded-2xl overflow-hidden text-left transition hover:border-[#D20000]/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D20000]/60">
+            <div class="w-full aspect-[3/4] bg-zinc-950 overflow-hidden">
+              <img src="${escapeHtml(item.image_url)}" alt="${escapeHtml(item.event_label || item.caption || 'Kuri event check-in')}" loading="lazy" class="w-full h-full object-cover transition duration-300 group-hover:scale-[1.03]" />
+            </div>
+            ${(item.event_label || item.caption) ? `
+              <div class="w-full p-3 space-y-1 border-t border-zinc-200 dark:border-zinc-800">
+                ${item.event_label ? `<div class="text-xs font-bold kuri-text-primary line-clamp-2 flex items-start gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-[#D20000] shrink-0 mt-1.5"></span><span>${escapeHtml(item.event_label)}</span></div>` : ''}
+                ${item.caption ? `<div class="text-[11px] kuri-text-secondary line-clamp-2">${escapeHtml(item.caption)}</div>` : ''}
+              </div>
+            ` : ''}
+          </button>
+        `
+          )
+          .join('')}
+      </div>
+    </div>
+  `;
+}
+
+function scrollGalleryStrip(direction) {
+  const strip = document.getElementById('landingGalleryStrip');
+  if (!strip) return;
+  strip.scrollBy({ left: direction * 300, behavior: 'smooth' });
+}
+
+let activeGalleryLightboxId = null;
+
+function handleGalleryLightboxKeydown(e) {
+  if (!activeGalleryLightboxId) return;
+  if (e.key === 'Escape') {
+    closeGalleryLightbox();
+  } else if (e.key === 'ArrowRight') {
+    stepGalleryLightbox(1);
+  } else if (e.key === 'ArrowLeft') {
+    stepGalleryLightbox(-1);
+  }
+}
+
+function stepGalleryLightbox(delta) {
+  const items = getSocialProofGallery();
+  if (items.length <= 1) return;
+  const idx = items.findIndex((entry) => entry.id === activeGalleryLightboxId);
+  const currentIdx = idx >= 0 ? idx : 0;
+  const nextIdx = (currentIdx + delta + items.length) % items.length;
+  openGalleryLightbox(items[nextIdx].id);
+}
+
+function openGalleryLightbox(itemId) {
+  const items = getSocialProofGallery();
+  const idx = items.findIndex((entry) => entry.id === itemId);
+  const item = idx >= 0 ? items[idx] : null;
+  const root = document.getElementById('galleryLightboxRoot');
+  if (!item || !root) return;
+  activeGalleryLightboxId = item.id;
+  document.removeEventListener('keydown', handleGalleryLightboxKeydown);
+  document.addEventListener('keydown', handleGalleryLightboxKeydown);
+  const hasMultiple = items.length > 1;
+  root.innerHTML = `
+    <div onclick="if (event.target === this) closeGalleryLightbox()" class="fixed inset-0 z-[100] bg-black/85 backdrop-blur-sm flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label="Social proof photo preview">
+      <div class="max-w-xl w-full space-y-3">
+        <div class="flex items-center justify-between gap-3">
+          <div class="min-w-0">
+            ${item.event_label ? `<div class="text-[10px] font-mono uppercase tracking-wider text-[#E10600] font-bold truncate">${escapeHtml(item.event_label)}</div>` : ''}
+            ${item.caption ? `<div class="text-xs text-white font-medium truncate">${escapeHtml(item.caption)}</div>` : ''}
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            ${hasMultiple ? `<span class="text-[11px] font-mono text-zinc-400">${String(idx + 1).padStart(2, '0')} / ${String(items.length).padStart(2, '0')}</span>` : ''}
+            <button type="button" onclick="closeGalleryLightbox()" class="w-9 h-9 rounded-full bg-zinc-900 border border-zinc-700 text-white flex items-center justify-center hover:bg-[#D20000] transition" aria-label="Close preview">
+              <i data-lucide="x" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+        <div class="relative flex items-center justify-center">
+          ${hasMultiple ? `
+            <button type="button" onclick="stepGalleryLightbox(-1)" aria-label="Previous photo" class="absolute left-2 sm:left-3 z-10 w-10 h-10 rounded-full bg-black/75 border border-zinc-700 text-white flex items-center justify-center hover:bg-[#D20000] hover:border-[#D20000] transition active:scale-95">
+              <i data-lucide="chevron-left" class="w-5 h-5"></i>
+            </button>
+          ` : ''}
+          <img src="${escapeHtml(item.image_url)}" alt="${escapeHtml(item.event_label || item.caption || 'Kuri event check-in')}" class="w-full max-h-[80vh] object-contain rounded-2xl border border-zinc-800 bg-black" />
+          ${hasMultiple ? `
+            <button type="button" onclick="stepGalleryLightbox(1)" aria-label="Next photo" class="absolute right-2 sm:right-3 z-10 w-10 h-10 rounded-full bg-black/75 border border-zinc-700 text-white flex items-center justify-center hover:bg-[#D20000] hover:border-[#D20000] transition active:scale-95">
+              <i data-lucide="chevron-right" class="w-5 h-5"></i>
+            </button>
+          ` : ''}
+        </div>
+      </div>
+    </div>
+  `;
+  window.lucide?.createIcons?.();
+}
+
+function closeGalleryLightbox() {
+  activeGalleryLightboxId = null;
+  document.removeEventListener('keydown', handleGalleryLightboxKeydown);
+  const root = document.getElementById('galleryLightboxRoot');
+  if (root) root.innerHTML = '';
+}
+
 function renderLandingEvents() {
   const root = document.getElementById('landingEventsRoot');
+  renderLandingGallery();
   if (!root) return;
 
   const openEvents = getOpenEvents();
@@ -559,17 +761,35 @@ function renderLandingEvents() {
   const statPassesEl = document.getElementById('heroStatPasses');
   const bentoCountEl = document.getElementById('heroBentoCount');
   const bentoLabelEl = document.getElementById('heroBentoLabel');
+  const displayEvents = getDisplayEvents();
   if (statEventsEl) statEventsEl.textContent = String(openEvents.length);
   if (statPassesEl) statPassesEl.textContent = String(totalPasses);
-  if (bentoCountEl) bentoCountEl.textContent = openEvents.length > 0 ? `${openEvents.length} Open` : 'Standby';
+  if (bentoCountEl) bentoCountEl.textContent = openEvents.length > 0 ? `${openEvents.length} Open` : `${displayEvents.length} Hosted`;
   if (bentoLabelEl) {
     bentoLabelEl.textContent =
       openEvents.length > 0
         ? `Next: ${openEvents[0].title}`
-        : 'Follow @KuriCreatives for the next cohort announcement';
+        : displayEvents.length > 0
+          ? `Latest: ${displayEvents[0].title}`
+          : 'Follow @KuriCreatives for the next cohort announcement';
   }
 
-  if (openEvents.length === 0) {
+  const eyebrowEl = document.getElementById('landingEventsEyebrow');
+  const headingEl = document.getElementById('landingEventsHeading');
+  if (eyebrowEl && headingEl) {
+    if (openEvents.length > 0) {
+      eyebrowEl.textContent = 'Live Cohorts & Gatherings';
+      headingEl.textContent = 'Open Calls for Applications';
+    } else if (displayEvents.length > 0) {
+      eyebrowEl.textContent = 'Community Track Record';
+      headingEl.textContent = 'Past & Hosted Events';
+    } else {
+      eyebrowEl.textContent = 'Live Cohorts & Gatherings';
+      headingEl.textContent = 'Open Calls for Applications';
+    }
+  }
+
+  if (displayEvents.length === 0) {
     root.innerHTML = `
       <div class="kuri-card border rounded-3xl p-8 sm:p-12 text-center space-y-5">
         <div class="w-12 h-12 rounded-2xl kuri-surface border flex items-center justify-center mx-auto text-[#D20000] dark:text-[#E10600]">
@@ -593,12 +813,19 @@ function renderLandingEvents() {
     return;
   }
 
-  const nearest = openEvents[0];
-  const nearestModules = getEventEnabledModules(nearest);
-  const nearestHasCountdown = nearestModules.schedule
-    && Boolean(nearest.dateISO || nearest.eventDate)
-    && ['event_datetime', 'both', undefined].includes(nearest.scheduleMode);
-  root.innerHTML = `
+  const nearest = openEvents[0] || null;
+  const nearestModules = nearest ? getEventEnabledModules(nearest) : null;
+  const nearestCount = nearest ? getEventApplicantCount(nearest.id) : 0;
+  const nearestCap = nearest && nearestModules.capacity && Number.isFinite(Number(nearest.capacity)) && Number(nearest.capacity) > 0
+    ? Number(nearest.capacity)
+    : null;
+  const nearestHasCountdown = Boolean(
+    nearest
+    && nearestModules.schedule
+    && (nearest.dateISO || nearest.eventDate)
+    && ['event_datetime', 'both', undefined].includes(nearest.scheduleMode)
+  );
+  const spotlightHtml = nearest ? `
     <div class="relative rounded-2xl kuri-surface border border-[#D20000]/40 p-6 sm:p-8 overflow-hidden shadow-lg">
       <div class="absolute -right-8 -top-8 w-36 h-36 bg-[#D20000]/10 dark:bg-[#C80000]/15 rounded-full blur-2xl pointer-events-none"></div>
       <div class="grid md:grid-cols-2 gap-6 items-center relative z-10">
@@ -608,7 +835,7 @@ function renderLandingEvents() {
             ${nearestModules.badge && getEventBadgeText(nearest) ? `<span class="inline-flex items-center px-2.5 py-1 rounded-full kuri-card border text-[10px] font-mono font-bold uppercase tracking-wider kuri-text-secondary">${escapeHtml(getEventBadgeText(nearest))}</span>` : ''}
             ${nearestModules.category && nearest.category ? `<span class="inline-flex items-center px-2.5 py-1 rounded-full kuri-card border text-[10px] font-mono font-bold uppercase tracking-wider kuri-text-secondary">${escapeHtml(nearest.category)}</span>` : ''}
           </div>
-          ${nearestModules.poster && (nearest.posterUrl || nearest.bannerUrl) ? `<img src="${escapeHtml(nearest.posterUrl || nearest.bannerUrl)}" alt="${escapeHtml(nearest.title)} poster" loading="lazy" class="w-full h-auto rounded-xl object-contain border border-zinc-200 dark:border-zinc-800" />` : ''}
+          ${nearestModules.poster && (nearest.posterUrl || nearest.bannerUrl) ? `<img src="${escapeHtml(nearest.posterUrl || nearest.bannerUrl)}" alt="${escapeHtml(nearest.title)} poster" loading="lazy" class="w-full max-h-[420px] rounded-xl object-contain border border-zinc-200 dark:border-zinc-800" />` : ''}
           <h3 class="text-xl sm:text-2xl font-extrabold tracking-tight kuri-text-primary">${escapeHtml(nearest.title)}</h3>
           <div class="text-xs sm:text-sm kuri-text-secondary leading-relaxed min-w-0">${renderEventOverview(nearest.overview)}${renderEventCustomSections(nearest)}</div>
           ${renderEventMetadata(nearest, 'text-xs sm:text-sm kuri-text-secondary')}
@@ -638,7 +865,12 @@ function renderLandingEvents() {
               <div class="text-[9px] text-zinc-500">SEC</div>
             </div>
           </div>
-          ` : ''}
+          ` : `
+          <div class="flex items-center justify-between text-xs kuri-text-secondary">
+            <span>Applications Open</span>
+            <span class="font-mono font-bold kuri-text-primary">${nearestCap ? `${nearestCount}/${nearestCap} seats` : `${nearestCount} registered`}</span>
+          </div>
+          `}
           <a href="app.html?startapp=event_${encodeURIComponent(nearest.id)}" class="w-full py-3 rounded-xl bg-[#D20000] hover:bg-[#B91C1C] dark:hover:bg-[#E10600] text-white text-xs font-bold flex items-center justify-center gap-2 transition shadow-md shadow-red-950/30">
             <span>${escapeHtml(nearest.ctaLabel || 'View details')}</span>
             <i data-lucide="arrow-right" class="w-4 h-4"></i>
@@ -646,29 +878,36 @@ function renderLandingEvents() {
         </div>
       </div>
     </div>
+  ` : '';
+
+  root.innerHTML = `
+    ${spotlightHtml}
 
     <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 min-w-0">
-      ${openEvents
+      ${displayEvents
         .map((ev) => {
           const count = getEventApplicantCount(ev.id);
+          const regState = getEventRegistrationState(ev);
           const modules = getEventEnabledModules(ev);
           const cap = modules.capacity && Number.isFinite(Number(ev.capacity)) && Number(ev.capacity) > 0
             ? Number(ev.capacity)
             : null;
           const pct = cap ? Math.min(100, Math.round((count / cap) * 100)) : 0;
           return `
-            <div class="glass-card rounded-2xl p-5 flex min-w-0 w-full flex-col justify-between space-y-4 overflow-hidden">
+            <div class="glass-card rounded-2xl p-5 flex min-w-0 w-full flex-col justify-between space-y-4 overflow-hidden ${regState.isOpen ? '' : 'opacity-90'}">
               <div class="space-y-3 min-w-0">
                 <div class="flex min-w-0 flex-wrap items-start justify-between gap-2">
                   ${modules.badge && getEventBadgeText(ev) ? `<span class="max-w-full shrink-0 px-2.5 py-0.5 rounded-md text-[10px] font-mono font-bold uppercase tracking-wider bg-[#D20000]/10 dark:bg-[#C80000]/20 text-[#D20000] dark:text-[#E10600] border border-[#D20000]/30">${escapeHtml(getEventBadgeText(ev))}</span>` : ''}
+                  ${!regState.isOpen ? `<span class="px-2 py-0.5 rounded-md kuri-surface border text-[9px] font-mono font-bold uppercase tracking-wider kuri-text-secondary">${escapeHtml(regState.statusLabel)}</span>` : ''}
                   ${modules.category && ev.category ? `<span class="px-2 py-0.5 rounded-md kuri-surface border text-[9px] font-mono font-bold uppercase tracking-wider kuri-text-secondary">${escapeHtml(ev.category)}</span>` : ''}
                 </div>
                 <h3 class="min-w-0 break-words text-base font-extrabold tracking-tight kuri-text-primary leading-snug">${escapeHtml(ev.title)}</h3>
                 ${modules.poster && (ev.posterUrl || ev.bannerUrl) ? `<img src="${escapeHtml(ev.posterUrl || ev.bannerUrl)}" alt="${escapeHtml(ev.title)} poster" loading="lazy" class="w-full h-auto rounded-xl object-contain border border-zinc-200 dark:border-zinc-800" />` : ''}
-                ${renderEventMetadata(ev, 'text-xs kuri-text-secondary')}
-                ${(ev.overview || (Array.isArray(ev.customSections) && ev.customSections.length)) ? `<div class="text-xs kuri-text-secondary">${renderEventOverview(ev.overview)}${renderEventCustomSections(ev)}</div>` : ''}
+                ${renderEventMetadata(ev, 'text-xs kuri-text-secondary', { includeDeadline: regState.isOpen })}
+                ${regState.isOpen && (ev.overview || (Array.isArray(ev.customSections) && ev.customSections.length)) ? `<div class="text-xs kuri-text-secondary">${renderEventOverview(ev.overview)}${renderEventCustomSections(ev)}</div>` : ''}
               </div>
 
+              ${regState.isOpen ? `
               <div class="min-w-0 space-y-3 pt-3 border-t border-zinc-200 dark:border-zinc-800/80">
                 ${(ev.prizeOrPerk || cap) ? `<div>
                   <div class="flex min-w-0 items-start justify-between gap-2 text-[11px] mb-1.5">
@@ -682,6 +921,7 @@ function renderLandingEvents() {
                   <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
                 </a>
               </div>
+              ` : ''}
             </div>
           `;
         })
@@ -748,23 +988,26 @@ function renderEmptyMiniAppState(title, subtitle) {
 
 function renderMiniAppEventsView() {
   const openEvents = getOpenEvents();
-  if (openEvents.length === 0) {
+  const displayEvents = getDisplayEvents();
+  if (displayEvents.length === 0) {
     return `<div class="space-y-4 fade-in">${renderEmptyMiniAppState('No Open Events Yet', "You'll be notified via @KuriCreatives as soon as applications open.")}</div>`;
   }
 
-  const featured = openEvents[0];
-  const categories = ['All', ...new Set(openEvents
+  const featured = openEvents[0] || displayEvents[0];
+  const featuredReg = getEventRegistrationState(featured);
+  const categories = ['All', ...new Set(displayEvents
     .filter((event) => getEventEnabledModules(event).category)
     .map((event) => event.category)
     .filter(Boolean))];
   const featuredModules = getEventEnabledModules(featured);
-  const featuredHasCountdown = featuredModules.schedule
+  const featuredHasCountdown = featuredReg.isOpen
+    && featuredModules.schedule
     && Boolean(featured.dateISO || featured.eventDate)
     && ['event_datetime', 'both', undefined].includes(featured.scheduleMode);
   const filteredEvents =
     appState.selectedFilter === 'All' || !categories.includes(appState.selectedFilter)
-      ? openEvents
-      : openEvents.filter((e) => e.category === appState.selectedFilter);
+      ? displayEvents
+      : displayEvents.filter((e) => e.category === appState.selectedFilter);
 
   return `
     <div class="space-y-5 fade-in">
@@ -772,7 +1015,7 @@ function renderMiniAppEventsView() {
         <div class="absolute -right-8 -top-8 w-36 h-36 bg-[#D20000]/10 dark:bg-[#C80000]/15 rounded-full blur-2xl pointer-events-none"></div>
         <div class="flex items-center justify-between gap-2 mb-3">
           <div class="flex flex-wrap gap-1.5">
-            <span class="inline-flex items-center px-2.5 py-1 rounded-full bg-[#D20000] text-white text-[10px] font-bold uppercase tracking-wider">Featured</span>
+            <span class="inline-flex items-center px-2.5 py-1 rounded-full ${featuredReg.isOpen ? 'bg-[#D20000] text-white' : 'kuri-card border kuri-text-secondary'} text-[10px] font-bold uppercase tracking-wider">${featuredReg.isOpen ? 'Featured' : escapeHtml(featuredReg.statusLabel)}</span>
             ${featuredModules.badge && getEventBadgeText(featured) ? `<span class="inline-flex items-center px-2.5 py-1 rounded-full kuri-card border text-[10px] font-mono font-bold uppercase tracking-wider kuri-text-secondary">${escapeHtml(getEventBadgeText(featured))}</span>` : ''}
             ${featuredModules.category && featured.category ? `<span class="inline-flex items-center px-2.5 py-1 rounded-full kuri-card border text-[10px] font-mono font-bold uppercase tracking-wider kuri-text-secondary">${escapeHtml(featured.category)}</span>` : ''}
           </div>
@@ -781,8 +1024,8 @@ function renderMiniAppEventsView() {
 
         ${featuredModules.poster && (featured.posterUrl || featured.bannerUrl) ? `<img src="${escapeHtml(featured.posterUrl || featured.bannerUrl)}" alt="${escapeHtml(featured.title)} poster" loading="lazy" class="w-full h-auto rounded-xl object-contain border border-zinc-200 dark:border-zinc-800 mb-3" />` : ''}
         <h1 class="min-w-0 break-words text-lg font-extrabold kuri-text-primary tracking-tight leading-snug mb-1.5">${escapeHtml(featured.title)}</h1>
-        <div class="min-w-0 mb-3.5">${renderEventOverview(featured.overview)}${renderEventCustomSections(featured)}</div>
-        ${renderEventMetadata(featured, 'text-xs kuri-text-secondary mb-3.5')}
+        ${featuredReg.isOpen ? `<div class="min-w-0 mb-3.5">${renderEventOverview(featured.overview)}${renderEventCustomSections(featured)}</div>` : ''}
+        ${renderEventMetadata(featured, 'text-xs kuri-text-secondary mb-3.5', { includeDeadline: featuredReg.isOpen })}
 
         ${featuredHasCountdown ? `<div class="kuri-card border rounded-xl p-2.5 mb-3.5">
           <div class="flex items-center justify-between text-[10px] kuri-text-secondary uppercase tracking-wider font-semibold mb-1.5 px-1">
@@ -809,16 +1052,18 @@ function renderMiniAppEventsView() {
           </div>
         </div>` : ''}
 
+        ${featuredReg.isOpen ? `
         <button onclick="openEventDetail('${escapeHtml(featured.id)}')" class="w-full py-3 px-4 rounded-xl bg-[#D20000] hover:bg-[#B91C1C] dark:hover:bg-[#E10600] text-white font-bold text-xs tracking-wide flex items-center justify-center gap-2 transition active:scale-[0.98] shadow-md shadow-red-950/30">
           <span>${escapeHtml(featured.ctaLabel || 'View details')}</span>
           <i data-lucide="arrow-right" class="w-4 h-4"></i>
         </button>
+        ` : ''}
       </div>
 
       <div>
         <div class="flex items-center justify-between mb-2.5">
-          <h2 class="text-xs font-bold uppercase tracking-wider kuri-text-secondary">Open Schedule</h2>
-          <span class="text-[11px] font-mono text-zinc-500">${filteredEvents.length} Active</span>
+          <h2 class="text-xs font-bold uppercase tracking-wider kuri-text-secondary">Events &amp; Programs</h2>
+          <span class="text-[11px] font-mono text-zinc-500">${openEvents.length} Open • ${displayEvents.length} Total</span>
         </div>
         <div class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
           ${categories
@@ -840,6 +1085,7 @@ function renderMiniAppEventsView() {
         ${filteredEvents
           .map((ev) => {
             const count = getEventApplicantCount(ev.id);
+            const regState = getEventRegistrationState(ev);
             const modules = getEventEnabledModules(ev);
             const cap = modules.capacity && Number.isFinite(Number(ev.capacity)) && Number(ev.capacity) > 0
               ? Number(ev.capacity)
@@ -847,10 +1093,11 @@ function renderMiniAppEventsView() {
             const pct = cap ? Math.min(100, Math.round((count / cap) * 100)) : 0;
             const alreadyApplied = appState.passes.some((p) => p.eventId === ev.id);
             return `
-              <div onclick="openEventDetail('${escapeHtml(ev.id)}')" class="kuri-card min-w-0 w-full overflow-hidden border rounded-2xl p-4 cursor-pointer transition active:scale-[0.99] hover:border-[#D20000]/40">
+              <div onclick="openEventDetail('${escapeHtml(ev.id)}')" class="kuri-card min-w-0 w-full overflow-hidden border rounded-2xl p-4 cursor-pointer transition active:scale-[0.99] hover:border-[#D20000]/40 ${regState.isOpen ? '' : 'opacity-90'}">
                 ${modules.poster && (ev.posterUrl || ev.bannerUrl) ? `<img src="${escapeHtml(ev.posterUrl || ev.bannerUrl)}" alt="${escapeHtml(ev.title)} poster" loading="lazy" class="w-full h-auto rounded-xl object-contain border border-zinc-200 dark:border-zinc-800 mb-3" />` : ''}
                 <div class="flex min-w-0 flex-wrap items-start justify-between gap-2 mb-2">
                   ${modules.badge && getEventBadgeText(ev) ? `<span class="px-2.5 py-0.5 rounded-md bg-[#D20000]/10 dark:bg-[#C80000]/20 text-[#D20000] dark:text-[#E10600] border border-[#D20000]/30 text-[10px] font-bold uppercase tracking-wider">${escapeHtml(getEventBadgeText(ev))}</span>` : ''}
+                  ${!regState.isOpen ? `<span class="px-2.5 py-0.5 rounded-md kuri-surface border text-[10px] font-mono font-bold uppercase tracking-wider kuri-text-secondary">${escapeHtml(regState.statusLabel)}</span>` : ''}
                   ${modules.category && ev.category ? `<span class="px-2.5 py-0.5 rounded-md kuri-surface border text-[10px] font-bold kuri-text-secondary">${escapeHtml(ev.category)}</span>` : ''}
                   ${
                     alreadyApplied
@@ -859,9 +1106,9 @@ function renderMiniAppEventsView() {
                   }
                 </div>
                 <h3 class="min-w-0 break-words text-[15px] font-bold kuri-text-primary leading-snug mb-2">${escapeHtml(ev.title)}</h3>
-                ${renderEventMetadata(ev, 'text-xs kuri-text-secondary mb-3')}
-                ${(ev.overview || (Array.isArray(ev.customSections) && ev.customSections.length)) ? `<div class="text-xs kuri-text-secondary mb-3">${renderEventOverview(ev.overview)}${renderEventCustomSections(ev)}</div>` : ''}
-                ${(ev.prizeOrPerk || cap) ? `<div class="min-w-0 pt-2.5 border-t border-zinc-200 dark:border-zinc-800/80">
+                ${renderEventMetadata(ev, 'text-xs kuri-text-secondary mb-3', { includeDeadline: regState.isOpen })}
+                ${regState.isOpen && (ev.overview || (Array.isArray(ev.customSections) && ev.customSections.length)) ? `<div class="text-xs kuri-text-secondary mb-3">${renderEventOverview(ev.overview)}${renderEventCustomSections(ev)}</div>` : ''}
+                ${regState.isOpen && (ev.prizeOrPerk || cap) ? `<div class="min-w-0 pt-2.5 border-t border-zinc-200 dark:border-zinc-800/80">
                   <div class="flex min-w-0 items-start justify-between gap-2 text-[11px] mb-1.5">
                     ${ev.prizeOrPerk ? `<span class="min-w-0 flex-1 break-words kuri-text-secondary font-medium">${escapeHtml(ev.prizeOrPerk)}</span>` : ''}
                     ${cap ? `<span class="shrink-0 font-mono kuri-text-primary">${count}/${cap}</span>` : ''}
@@ -1056,6 +1303,7 @@ function renderMiniAppEventDetailView(eventId) {
   if (!hasEligibilityRequirements) appState.eligibilityUnlocked = true;
 
   const count = getEventApplicantCount(ev.id);
+  const regState = getEventRegistrationState(ev);
   const cap = modules.capacity && Number.isFinite(Number(ev.capacity)) && Number(ev.capacity) > 0 ? Number(ev.capacity) : null;
   const campaignLabel = getEventBadgeText(ev) || getCampaignLabel(ev.campaignType) || 'EVENT';
   const roles = ['Frontend', 'Backend / Cloud', 'AI / ML', 'UI/UX', 'Product'];
@@ -1071,6 +1319,7 @@ function renderMiniAppEventDetailView(eventId) {
         <div class="flex min-w-0 flex-wrap items-start justify-between gap-2">
           <div class="flex flex-wrap gap-1.5">
             ${modules.badge && getEventBadgeText(ev) ? `<span class="px-2.5 py-0.5 rounded-md bg-[#D20000]/10 dark:bg-[#C80000]/20 border border-[#D20000]/30 text-[#D20000] dark:text-[#E10600] text-[10px] font-bold uppercase tracking-wider">${escapeHtml(getEventBadgeText(ev))}</span>` : ''}
+            ${!regState.isOpen ? `<span class="px-2.5 py-0.5 rounded-md kuri-surface border text-[10px] font-mono font-bold uppercase tracking-wider kuri-text-secondary">${escapeHtml(regState.statusLabel)}</span>` : ''}
             ${modules.category && ev.category ? `<span class="px-2.5 py-0.5 rounded-md kuri-surface border text-[10px] font-mono font-bold uppercase tracking-wider kuri-text-secondary">${escapeHtml(ev.category)}</span>` : ''}
           </div>
           ${cap ? `<span class="text-[11px] font-mono kuri-text-secondary">${count}/${cap} Registered</span>` : ''}
@@ -1096,7 +1345,19 @@ function renderMiniAppEventDetailView(eventId) {
           <button onclick="switchTab('passes')" class="w-full py-2.5 rounded-xl kuri-card border kuri-text-primary font-bold text-xs transition hover:opacity-85">View Application in My Pass</button>
         </div>
       `
-          : `
+          : !regState.isOpen
+            ? `
+        <div class="kuri-surface border rounded-2xl p-4 space-y-2.5">
+          <div class="flex items-center gap-2.5">
+            <i data-lucide="calendar-off" class="w-5 h-5 text-zinc-500 shrink-0"></i>
+            <div>
+              <div class="text-sm font-bold kuri-text-primary">${escapeHtml(regState.statusLabel)}</div>
+              <div class="text-xs kuri-text-secondary">${escapeHtml(regState.reason)}</div>
+            </div>
+          </div>
+        </div>
+      `
+            : `
         ${
           hasEligibilityRequirements
             ? `
@@ -1900,11 +2161,9 @@ async function submitApplication(e, eventId) {
     return;
   }
 
-  const capacityEnabled = getEventEnabledModules(ev).capacity;
-  const capacity = Number(ev.capacity);
-  if (capacityEnabled && Number.isFinite(capacity) && capacity > 0
-      && getEventApplicantCount(eventId) >= capacity) {
-    showToast('This event has reached its application capacity.');
+  const regState = getEventRegistrationState(ev);
+  if (!regState.isOpen) {
+    showToast(regState.reason || 'Registration for this event has closed.');
     return;
   }
 
@@ -2098,8 +2357,33 @@ const adminState = {
   filterOrganizerId: 'ALL',
   filterEventId: 'ALL',
   filterStatus: 'ALL',
+  filterPriority: 'ALL',
   scannerEventId: 'ALL',
   lastScanResult: null,
+  priorityStudio: {
+    label: 'Priority Member',
+    percent: 32,
+    overflowMode: 'floor',
+    released: false,
+    emailQuestionId: '',
+    customQuestionId: '',
+    appendMode: false,
+    pasteText: '',
+    parsedWorkbook: null,
+    parsedSheetNames: [],
+    selectedSheet: '',
+    parsedHeaders: [],
+    parsedRows: [],
+    colEmail: '',
+    colPhone: '',
+    colHandle: '',
+    colCustom: '',
+    colName: '',
+    colFilter: '',
+    pendingEntries: [],
+    savedMembers: [],
+    loadingMembers: false,
+  },
 };
 
 function renderAdminSignInGate() {
@@ -2265,6 +2549,430 @@ function renderCustomInfoBlockBuilder() {
       <textarea rows="4" maxlength="4000" oninput="updateCustomInfoBlock(${index}, 'content', this.value)" placeholder="${section.format === 'bullets' ? 'One bullet per line' : 'Write this section'}" class="w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs resize-y">${escapeHtml(section.content)}</textarea>
     </article>
   `).join('');
+}
+
+function normalizePriorityPhoneClient(rawValue) {
+  let digits = String(rawValue || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.length >= 12 && digits.startsWith('251')) {
+    digits = digits.slice(3);
+  } else if (digits.length === 10 && digits.startsWith('0')) {
+    digits = digits.slice(1);
+  }
+  return digits;
+}
+
+function resetPriorityStudio() {
+  adminState.priorityStudio = {
+    label: 'Priority Member',
+    percent: 32,
+    overflowMode: 'floor',
+    released: false,
+    emailQuestionId: '',
+    customQuestionId: '',
+    appendMode: false,
+    pasteText: '',
+    parsedWorkbook: null,
+    parsedSheetNames: [],
+    selectedSheet: '',
+    parsedHeaders: [],
+    parsedRows: [],
+    colEmail: '',
+    colPhone: '',
+    colHandle: '',
+    colCustom: '',
+    colName: '',
+    colFilter: '',
+    pendingEntries: [],
+    savedMembers: [],
+    loadingMembers: false,
+  };
+}
+
+function getEventPriorityStats(event, allApps) {
+  const cfg = event?.priorityConfig || event?.priority_config || {};
+  const modules = getEventEnabledModules(event);
+  if (!modules.priorityQuota && !cfg.enabled) return null;
+  const percent = Math.min(99, Math.max(1, Number(cfg.percent) || 32));
+  const capacity = Number(event?.capacity);
+  const hasCapacity = Number.isFinite(capacity) && capacity > 0;
+  const reservedSeats = hasCapacity ? Math.ceil((capacity * percent) / 100) : null;
+  const generalSeats = hasCapacity ? Math.max(0, capacity - reservedSeats) : null;
+  const eventApps = (allApps || []).filter((app) => app.eventId === event.id);
+  const isApproved = (app) => app.status === 'APPROVED' || app.status === 'CHECKED_IN';
+  const priorityApps = eventApps.filter((app) => Boolean(app.priorityMatched));
+  const generalApps = eventApps.filter((app) => !app.priorityMatched);
+  return {
+    label: cfg.label || 'Priority',
+    percent,
+    overflowMode: cfg.overflowMode || 'floor',
+    released: Boolean(cfg.released),
+    memberCount: Number(cfg.memberCount) || 0,
+    hasCapacity,
+    capacity: hasCapacity ? capacity : null,
+    reservedSeats,
+    generalSeats,
+    approvedPriority: priorityApps.filter(isApproved).length,
+    approvedGeneral: generalApps.filter(isApproved).length,
+    pendingPriority: priorityApps.filter((app) => app.status === 'PENDING').length,
+    pendingGeneral: generalApps.filter((app) => app.status === 'PENDING').length,
+    totalPriority: priorityApps.length,
+    totalGeneral: generalApps.length,
+  };
+}
+
+function renderPriorityQuotaMeterCard(event, stats) {
+  const priorityPct = stats.reservedSeats
+    ? Math.min(100, Math.round((stats.approvedPriority / stats.reservedSeats) * 100))
+    : 0;
+  const generalPct = stats.generalSeats
+    ? Math.min(100, Math.round((stats.approvedGeneral / stats.generalSeats) * 100))
+    : 0;
+  return `
+    <div class="kuri-card border rounded-2xl p-4 space-y-3">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div>
+          <div class="flex flex-wrap items-center gap-2">
+            <h3 class="text-xs font-extrabold uppercase tracking-wider kuri-text-primary">${escapeHtml(stats.label)} Quota (${stats.percent}%)</h3>
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold ${stats.released ? 'bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60' : 'bg-[#D20000]/10 text-[#D20000] dark:text-[#E10600] border border-[#D20000]/30'}">
+              ${stats.released ? 'QUOTA RELEASED' : stats.overflowMode === 'strict' ? 'STRICT SPLIT' : 'FLOOR + OVERFLOW'}
+            </span>
+          </div>
+          <p class="text-[11px] kuri-text-secondary mt-0.5">
+            ${stats.memberCount} member identifiers loaded · ${stats.totalPriority} matched applicants (${stats.pendingPriority} pending)
+          </p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" onclick="handleReconcilePriority('${escapeHtml(event.id)}')" class="min-h-[38px] px-3 rounded-xl kuri-surface border text-xs font-semibold kuri-text-primary inline-flex items-center gap-1.5 hover:opacity-85 transition">
+            <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+            <span>Re-scan List</span>
+          </button>
+          <button type="button" onclick="handleToggleReleasePriorityQuota('${escapeHtml(event.id)}')" class="min-h-[38px] px-3 rounded-xl kuri-surface border text-xs font-semibold kuri-text-primary inline-flex items-center gap-1.5 hover:opacity-85 transition">
+            <i data-lucide="${stats.released ? 'lock' : 'unlock'}" class="w-3.5 h-3.5 text-[#D20000]"></i>
+            <span>${stats.released ? 'Lock Quota' : 'Release Unused Quota'}</span>
+          </button>
+        </div>
+      </div>
+      ${stats.hasCapacity ? `
+        <div class="grid sm:grid-cols-2 gap-3 pt-1">
+          <div class="kuri-surface border rounded-xl p-3 space-y-1.5">
+            <div class="flex items-center justify-between text-xs">
+              <span class="font-bold kuri-text-primary">${escapeHtml(stats.label)} Reserved</span>
+              <span class="font-mono font-bold text-[#D20000] dark:text-[#E10600]">${stats.approvedPriority} / ${stats.reservedSeats}</span>
+            </div>
+            <div class="w-full h-1.5 rounded-full bg-zinc-200 dark:bg-zinc-800 overflow-hidden">
+              <div class="h-full bg-[#D20000] rounded-full transition-all" style="width:${priorityPct}%"></div>
+            </div>
+          </div>
+          <div class="kuri-surface border rounded-xl p-3 space-y-1.5">
+            <div class="flex items-center justify-between text-xs">
+              <span class="font-bold kuri-text-primary">General Pool</span>
+              <span class="font-mono font-bold kuri-text-primary">${stats.approvedGeneral} / ${stats.generalSeats}</span>
+            </div>
+            <div class="w-full h-1.5 rounded-full bg-zinc-200 dark:bg-zinc-800 overflow-hidden">
+              <div class="h-full bg-zinc-600 dark:bg-zinc-400 rounded-full transition-all" style="width:${generalPct}%"></div>
+            </div>
+          </div>
+        </div>
+      ` : `
+        <p class="text-[11px] text-amber-600 dark:text-amber-400">Set a Seats / capacity limit on this event to track exact reserved vs. general seat counts.</p>
+      `}
+    </div>
+  `;
+}
+
+function renderPriorityQuotaBuilder(editingEvent, modules) {
+  const enabled = modules.priorityQuota;
+  const ps = adminState.priorityStudio;
+  const customQuestionOptions = [
+    { value: '', label: 'Auto-detect any email answer' },
+    ...adminState.customFormQuestions.map((q) => ({ value: q.id, label: q.label || q.id })),
+  ];
+  const customIdOptions = [
+    { value: '', label: 'None' },
+    ...adminState.customFormQuestions.map((q) => ({ value: q.id, label: q.label || q.id })),
+  ];
+  const headerOptions = [
+    { value: '', label: 'Not mapped' },
+    ...ps.parsedHeaders.map((h) => ({ value: h, label: h })),
+  ];
+  const capVal = Number(document.getElementById('evCapacity')?.value || editingEvent?.capacity || 0);
+  const previewSeats = capVal > 0 ? Math.ceil((capVal * (Number(ps.percent) || 32)) / 100) : null;
+
+  return `
+    <div id="module-panel-priorityQuota" class="studio-module-panel ${enabled ? 'is-open' : ''}" aria-hidden="${!enabled}" ${enabled ? '' : 'inert'}>
+      <div class="studio-module-panel-inner">
+        <div class="space-y-4">
+          <p class="text-[11px] kuri-text-secondary">
+            Reserve a percentage of seats for verified members (e.g. Club Members, Alumni, VIP). Upload an Excel (<span class="font-mono">.xlsx</span>), <span class="font-mono">.csv</span>, or paste a list — stored privately for server-side matching only.
+          </p>
+
+          ${!modules.capacity ? `
+            <div class="rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-300">
+              Enable <strong>Seats / capacity limit</strong> above so ${escapeHtml(ps.percent)}% maps to an exact seat quota.
+            </div>
+          ` : ''}
+
+          <div class="grid sm:grid-cols-3 gap-2.5">
+            <div class="sm:col-span-2">
+              <label for="evPriorityLabel" class="block text-[11px] font-semibold kuri-text-secondary mb-1">Priority group label</label>
+              <input id="evPriorityLabel" type="text" maxlength="40" value="${escapeHtml(ps.label)}" oninput="adminState.priorityStudio.label = this.value" placeholder="e.g. Partner Member" class="w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs" />
+            </div>
+            <div>
+              <label for="evPriorityPercent" class="block text-[11px] font-semibold kuri-text-secondary mb-1">Reserved share (%)</label>
+              <input id="evPriorityPercent" type="number" min="1" max="99" value="${escapeHtml(ps.percent)}" oninput="adminState.priorityStudio.percent = Number(this.value) || 32" class="w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs font-mono" />
+              ${previewSeats ? `<p class="text-[10px] font-mono kuri-text-secondary mt-1">${previewSeats} of ${capVal} seats</p>` : ''}
+            </div>
+          </div>
+
+          <div class="grid sm:grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Overflow rule (if more than ${escapeHtml(ps.percent)}% apply)</label>
+              ${renderKuriSelect('evPriorityOverflowMode', ps.overflowMode, [
+                { value: 'floor', label: 'Guaranteed floor + overflow to general pool' },
+                { value: 'strict', label: 'Strict split cap (waitlist excess)' },
+              ], { label: 'Overflow rule', onchange: 'adminState.priorityStudio.overflowMode = this.value' })}
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Email question on form (optional)</label>
+              ${renderKuriSelect('evPriorityEmailQid', ps.emailQuestionId, customQuestionOptions, { label: 'Email question', onchange: 'adminState.priorityStudio.emailQuestionId = this.value' })}
+            </div>
+          </div>
+
+          ${adminState.customFormQuestions.length ? `
+            <div>
+              <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Custom ID question on form (optional, e.g. Student ID)</label>
+              ${renderKuriSelect('evPriorityCustomQid', ps.customQuestionId, customIdOptions, { label: 'Custom ID question', onchange: 'adminState.priorityStudio.customQuestionId = this.value' })}
+            </div>
+          ` : ''}
+
+          <div class="kuri-surface border rounded-xl p-3 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="text-xs font-bold kuri-text-primary">Import Member List</span>
+              ${ps.savedMembers.length ? `<span class="px-2 py-0.5 rounded-full kuri-card border text-[10px] font-mono font-bold kuri-text-primary">${ps.savedMembers.length} saved</span>` : ''}
+            </div>
+
+            <div>
+              <label for="evPriorityFile" class="block text-[11px] font-semibold kuri-text-secondary mb-1">Upload Excel (.xlsx / .xls) or CSV / TXT</label>
+              <input id="evPriorityFile" type="file" accept=".xlsx,.xls,.csv,.txt" onchange="handlePriorityFileUpload(event)" class="w-full kuri-input border rounded-xl px-3 py-2 text-base sm:text-xs file:mr-3 file:rounded-lg file:border-0 file:bg-[#D20000]/10 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-[#D20000]" />
+            </div>
+
+            ${ps.parsedHeaders.length ? `
+              <div class="kuri-card border rounded-xl p-3 space-y-2.5">
+                ${ps.parsedSheetNames.length > 1 ? `
+                  <div>
+                    <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Excel Sheet</label>
+                    ${renderKuriSelect('evPrioritySheet', ps.selectedSheet, ps.parsedSheetNames.map((s) => ({ value: s, label: s })), { label: 'Sheet', onchange: 'handlePrioritySheetChange(this.value)' })}
+                  </div>
+                ` : ''}
+                <div class="grid sm:grid-cols-2 gap-2">
+                  <div>
+                    <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Email column</label>
+                    ${renderKuriSelect('evPriorityColEmail', ps.colEmail, headerOptions, { label: 'Email column', onchange: 'adminState.priorityStudio.colEmail = this.value; handlePriorityMappingChange()' })}
+                  </div>
+                  <div>
+                    <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Phone column</label>
+                    ${renderKuriSelect('evPriorityColPhone', ps.colPhone, headerOptions, { label: 'Phone column', onchange: 'adminState.priorityStudio.colPhone = this.value; handlePriorityMappingChange()' })}
+                  </div>
+                  <div>
+                    <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Telegram handle column</label>
+                    ${renderKuriSelect('evPriorityColHandle', ps.colHandle, headerOptions, { label: 'Handle column', onchange: 'adminState.priorityStudio.colHandle = this.value; handlePriorityMappingChange()' })}
+                  </div>
+                  <div>
+                    <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Filter non-empty column (optional)</label>
+                    ${renderKuriSelect('evPriorityColFilter', ps.colFilter, [{ value: '', label: 'Import all rows' }, ...ps.parsedHeaders.map((h) => ({ value: h, label: `Only if "${h}" is filled` }))], { label: 'Row filter', onchange: 'adminState.priorityStudio.colFilter = this.value; handlePriorityMappingChange()' })}
+                  </div>
+                </div>
+              </div>
+            ` : ''}
+
+            <div>
+              <label for="evPriorityPaste" class="block text-[11px] font-semibold kuri-text-secondary mb-1">Or paste emails, phones, or @handles (one per line or comma-separated)</label>
+              <textarea id="evPriorityPaste" rows="3" oninput="handlePriorityPasteInput(this.value)" placeholder="anaa@gmail.com&#10;0954336000&#10;@username" class="w-full kuri-input border rounded-xl px-3 py-2 text-base sm:text-xs font-mono resize-y">${escapeHtml(ps.pasteText)}</textarea>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <span class="font-mono kuri-text-secondary">
+                ${ps.pendingEntries.length ? `${ps.pendingEntries.length} identifiers queued to save` : 'No new entries queued'}
+              </span>
+              ${ps.savedMembers.length ? `
+                <label class="inline-flex items-center gap-1.5 cursor-pointer kuri-text-secondary">
+                  <input type="checkbox" ${ps.appendMode ? 'checked' : ''} onchange="adminState.priorityStudio.appendMode = this.checked" class="accent-[#D20000] w-3.5 h-3.5 rounded" />
+                  <span>Append to existing list (unchecked = replace)</span>
+                </label>
+              ` : ''}
+            </div>
+
+            ${ps.savedMembers.length ? `
+              <details class="kuri-card border rounded-xl p-2.5">
+                <summary class="text-[11px] font-semibold kuri-text-primary cursor-pointer">View saved identifiers (${ps.savedMembers.length})</summary>
+                <div class="mt-2 max-h-44 overflow-y-auto divide-y divide-zinc-200 dark:divide-zinc-800 text-[11px] font-mono">
+                  ${ps.savedMembers.slice(0, 150).map((m) => `
+                    <div class="py-1.5 flex items-center justify-between gap-2">
+                      <span class="truncate kuri-text-primary"><span class="text-zinc-500">${escapeHtml(m.identifier_type)}:</span> ${escapeHtml(m.identifier_normalized)}${m.display_label ? ` (${escapeHtml(m.display_label)})` : ''}</span>
+                      <button type="button" onclick="handleDeleteSavedPriorityMember('${escapeHtml(m.id)}')" class="text-red-500 hover:underline shrink-0">Remove</button>
+                    </div>
+                  `).join('')}
+                </div>
+              </details>
+            ` : ''}
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function refreshPriorityQuotaPanel() {
+  const panel = document.getElementById('module-panel-priorityQuota');
+  if (!panel) return;
+  const editingEvent = adminState.editingEventId
+    ? getEvents().find((item) => item.id === adminState.editingEventId)
+    : null;
+  const modules = getStudioModules(editingEvent);
+  const wrapper = panel.parentElement;
+  if (!wrapper) return;
+  wrapper.innerHTML = `${renderStudioModuleSwitch('priorityQuota', 'Priority quota & member list', modules.priorityQuota)}${renderPriorityQuotaBuilder(editingEvent, modules)}`;
+  window.lucide?.createIcons?.();
+}
+
+function parseSheetIntoPriorityStudio(sheetName) {
+  const ps = adminState.priorityStudio;
+  const wb = ps.parsedWorkbook;
+  if (!wb || !window.XLSX) return;
+  const sheet = wb.Sheets[sheetName];
+  if (!sheet) return;
+  const matrix = window.XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
+  const nonEmptyRows = matrix.filter((row) => Array.isArray(row) && row.some((cell) => String(cell ?? '').trim() !== ''));
+  if (!nonEmptyRows.length) {
+    ps.parsedHeaders = [];
+    ps.parsedRows = [];
+    return;
+  }
+  const headers = nonEmptyRows[0].map((cell, idx) => String(cell ?? '').trim() || `Column ${idx + 1}`);
+  const rows = nonEmptyRows.slice(1).map((row) => {
+    const obj = {};
+    headers.forEach((h, idx) => {
+      obj[h] = String(row[idx] ?? '').trim();
+    });
+    return obj;
+  });
+  ps.selectedSheet = sheetName;
+  ps.parsedHeaders = headers;
+  ps.parsedRows = rows;
+
+  const findHeader = (patterns) => headers.find((h) => patterns.some((p) => h.toLowerCase().includes(p))) || '';
+  ps.colEmail = findHeader(['email', 'e-mail', 'mail']);
+  ps.colPhone = findHeader(['phone', 'mobile', 'tel']);
+  ps.colHandle = findHeader(['telegram', 'handle', 'username']);
+  ps.colName = findHeader(['full name', 'name']);
+  ps.colFilter = '';
+  rebuildPriorityPendingEntries();
+}
+
+async function handlePriorityFileUpload(e) {
+  const file = e.currentTarget?.files?.[0];
+  if (!file) return;
+  if (!window.XLSX) {
+    showToast('Spreadsheet parser is still loading. Try again in a moment.', 'adminToast', 'adminToastText');
+    return;
+  }
+  try {
+    const buffer = await file.arrayBuffer();
+    const wb = window.XLSX.read(buffer, { type: 'array' });
+    const ps = adminState.priorityStudio;
+    ps.parsedWorkbook = wb;
+    ps.parsedSheetNames = wb.SheetNames || [];
+    if (ps.parsedSheetNames.length) {
+      parseSheetIntoPriorityStudio(ps.parsedSheetNames[0]);
+    }
+    refreshPriorityQuotaPanel();
+    showToast(`Loaded ${ps.parsedRows.length} rows (${ps.pendingEntries.length} identifiers).`, 'adminToast', 'adminToastText');
+  } catch (err) {
+    showToast(err.message || 'Could not read that spreadsheet.', 'adminToast', 'adminToastText');
+  }
+}
+
+function handlePrioritySheetChange(sheetName) {
+  parseSheetIntoPriorityStudio(sheetName);
+  refreshPriorityQuotaPanel();
+}
+
+function handlePriorityMappingChange() {
+  rebuildPriorityPendingEntries();
+  refreshPriorityQuotaPanel();
+}
+
+function handlePriorityPasteInput(value) {
+  adminState.priorityStudio.pasteText = value;
+  rebuildPriorityPendingEntries();
+  const countLabel = document.querySelector('#module-panel-priorityQuota .font-mono.kuri-text-secondary');
+  if (countLabel) {
+    const count = adminState.priorityStudio.pendingEntries.length;
+    countLabel.textContent = count ? `${count} identifiers queued to save` : 'No new entries queued';
+  }
+}
+
+function rebuildPriorityPendingEntries() {
+  const ps = adminState.priorityStudio;
+  const entries = [];
+  const seen = new Set();
+  const pushEntry = (identifierType, raw, displayLabel = '') => {
+    let norm = String(raw || '').trim();
+    if (!norm) return;
+    if (identifierType === 'phone') norm = normalizePriorityPhoneClient(norm);
+    else if (identifierType === 'handle') norm = norm.replace(/^@+/, '').toLowerCase();
+    else norm = norm.toLowerCase();
+    if (!norm) return;
+    const key = `${identifierType}:${norm}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    entries.push({ identifierType, identifier: norm, displayLabel: String(displayLabel || '').trim() });
+  };
+
+  for (const row of ps.parsedRows) {
+    if (ps.colFilter && !String(row[ps.colFilter] || '').trim()) continue;
+    const label = ps.colName ? row[ps.colName] : '';
+    if (ps.colEmail) pushEntry('email', row[ps.colEmail], label);
+    if (ps.colPhone) pushEntry('phone', row[ps.colPhone], label);
+    if (ps.colHandle) pushEntry('handle', row[ps.colHandle], label);
+    if (ps.colCustom) pushEntry('custom', row[ps.colCustom], label);
+  }
+
+  const tokens = String(ps.pasteText || '')
+    .split(/[\r\n,;]+/)
+    .map((t) => t.trim())
+    .filter(Boolean);
+  for (const token of tokens) {
+    if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(token)) {
+      pushEntry('email', token);
+    } else if (token.startsWith('@')) {
+      pushEntry('handle', token);
+    } else if (/^[+\d\s()-]{7,}$/.test(token)) {
+      pushEntry('phone', token);
+    } else if (ps.customQuestionId) {
+      pushEntry('custom', token);
+    } else {
+      pushEntry('handle', token);
+    }
+  }
+
+  ps.pendingEntries = entries;
+}
+
+async function handleDeleteSavedPriorityMember(memberId) {
+  try {
+    await removeEventPriorityMember(memberId);
+    adminState.priorityStudio.savedMembers = adminState.priorityStudio.savedMembers.filter((m) => m.id !== memberId);
+    if (adminState.editingEventId) {
+      await reconcileEventPriorityMatches(adminState.editingEventId);
+      await window.KuriNewData.initializeAdminData();
+    }
+    refreshPriorityQuotaPanel();
+    showToast('Member removed from priority list.', 'adminToast', 'adminToastText');
+  } catch (err) {
+    showToast(err.message || 'Could not remove member.', 'adminToast', 'adminToastText');
+  }
 }
 
 function renderCommunityGateBuilder(editingEvent, selectedPresetCommunityIds) {
@@ -2447,6 +3155,11 @@ function renderOrganizerStudioEditor(editingEvent, campaignType, selectedPresetC
               </div>
             </div>
           </div>
+        </div>
+
+        <div class="rounded-xl border p-3">
+          ${renderStudioModuleSwitch('priorityQuota', 'Priority quota & member list', modules.priorityQuota)}
+          ${renderPriorityQuotaBuilder(editingEvent, modules)}
         </div>
 
         <div class="rounded-xl border p-3">
@@ -2650,8 +3363,16 @@ function renderAdminApplicantsTab(visibleEvents, visibleApps, isSuperAdmin) {
     const matchOrg = !isSuperAdmin || adminState.filterOrganizerId === 'ALL' || (app.organizerId || 'super_admin') === adminState.filterOrganizerId;
     const matchEvent = adminState.filterEventId === 'ALL' || app.eventId === adminState.filterEventId;
     const matchStatus = adminState.filterStatus === 'ALL' || app.status === adminState.filterStatus;
-    return matchOrg && matchEvent && matchStatus;
+    const matchPriority = adminState.filterPriority === 'ALL'
+      || (adminState.filterPriority === 'PRIORITY' && Boolean(app.priorityMatched))
+      || (adminState.filterPriority === 'GENERAL' && !app.priorityMatched);
+    return matchOrg && matchEvent && matchStatus && matchPriority;
   });
+
+  const selectedEvent = adminState.filterEventId !== 'ALL'
+    ? events.find((event) => event.id === adminState.filterEventId)
+    : null;
+  const priorityStats = selectedEvent ? getEventPriorityStats(selectedEvent, allApps) : null;
 
   const statusBadgeClass = (status) =>
     status === 'APPROVED' || status === 'CHECKED_IN'
@@ -2684,6 +3405,12 @@ function renderAdminApplicantsTab(visibleEvents, visibleApps, isSuperAdmin) {
             ...['ALL', 'PENDING', 'APPROVED', 'REJECTED', 'CHECKED_IN'].map((status) => ({ value: status, label: status })),
           ], { label: 'Status filter', widthClass: 'w-full sm:w-auto', onchange: 'setApplicantStatusFilter(this.value)' })}
 
+          ${renderKuriSelect('adminPriorityFilter', adminState.filterPriority, [
+            { value: 'ALL', label: 'All Tiers' },
+            { value: 'PRIORITY', label: 'Priority Matched' },
+            { value: 'GENERAL', label: 'General Pool' },
+          ], { label: 'Priority filter', widthClass: 'w-full sm:w-auto', onchange: 'setApplicantPriorityFilter(this.value)' })}
+
           <span class="text-xs font-mono kuri-text-secondary px-1">${filtered.length} Showing</span>
         </div>
 
@@ -2692,6 +3419,8 @@ function renderAdminApplicantsTab(visibleEvents, visibleApps, isSuperAdmin) {
           <span>Export CSV</span>
         </button>
       </div>
+
+      ${priorityStats ? renderPriorityQuotaMeterCard(selectedEvent, priorityStats) : ''}
 
       ${
         filtered.length === 0
@@ -2721,6 +3450,7 @@ function renderAdminApplicantsTab(visibleEvents, visibleApps, isSuperAdmin) {
                 <div class="font-semibold kuri-text-primary">${escapeHtml(app.eventTitle)}</div>
                 <div class="flex flex-wrap items-center gap-1.5">
                   <span class="px-2 py-0.5 rounded kuri-card border text-[10px] font-semibold kuri-text-primary">${escapeHtml(app.role)}</span>
+                  ${app.priorityMatched ? `<span class="px-2 py-0.5 rounded-full bg-[#D20000]/10 border border-[#D20000]/30 text-[#D20000] dark:text-[#E10600] text-[10px] font-mono font-bold uppercase">${escapeHtml(app.priorityLabel || 'Priority')}</span>` : ''}
                   ${app.squadCode ? `<span class="font-mono text-[10px] font-bold text-[#D20000] dark:text-[#E10600]">Squad ${escapeHtml(app.squadCode)}</span>` : ''}
                 </div>
                 <div><span class="text-zinc-500">Submitted:</span> ${escapeHtml(app.createdAt || 'N/A')}</div>
@@ -2775,7 +3505,10 @@ function renderAdminApplicantsTab(visibleEvents, visibleApps, isSuperAdmin) {
                   (app) => `
                 <tr class="hover:bg-zinc-50 dark:hover:bg-zinc-900/50 transition">
                   <td class="py-3.5 px-4 align-top">
-                    <div class="font-bold kuri-text-primary">${escapeHtml(app.attendeeName)}</div>
+                    <div class="font-bold kuri-text-primary flex flex-wrap items-center gap-1.5">
+                      <span>${escapeHtml(app.attendeeName)}</span>
+                      ${app.priorityMatched ? `<span class="px-2 py-0.5 rounded-full bg-[#D20000]/10 border border-[#D20000]/30 text-[#D20000] dark:text-[#E10600] text-[10px] font-mono font-bold uppercase">${escapeHtml(app.priorityLabel || 'Priority')}</span>` : ''}
+                    </div>
                     <div class="font-mono text-[11px] kuri-text-secondary">${escapeHtml(app.handle)}</div>
                     <div class="font-mono text-[10px] text-zinc-500">TG ${escapeHtml(app.tgId)} • ${escapeHtml(app.phone || 'N/A')}</div>
                   </td>
@@ -2931,6 +3664,211 @@ function renderAdminScannerTab(visibleEvents, visibleApps) {
       </div>
     </div>
   `;
+}
+
+function renderAdminGalleryTab() {
+  const items = getSocialProofGallery();
+  const staged = Array.isArray(adminState.galleryPendingFiles) ? adminState.galleryPendingFiles : [];
+  return `
+    <div class="space-y-5">
+      <div class="kuri-card border rounded-2xl p-4 sm:p-5 space-y-4">
+        <div>
+          <h2 class="text-sm font-extrabold uppercase tracking-wider kuri-text-primary">Social Proof Gallery</h2>
+          <p class="text-xs kuri-text-secondary mt-1">Upload real event &amp; QR check-in photos. Only Super Admins can add or remove gallery photos shown on the landing page.</p>
+        </div>
+
+        <div class="grid sm:grid-cols-2 gap-3">
+          <div>
+            <label for="galleryEventLabel" class="block text-[11px] font-semibold kuri-text-secondary mb-1">Event label <span class="font-normal">(optional)</span></label>
+            <input id="galleryEventLabel" type="text" maxlength="80" placeholder="e.g. Tech Summit • Campus Hall" class="w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs" />
+          </div>
+          <div>
+            <label for="galleryCaption" class="block text-[11px] font-semibold kuri-text-secondary mb-1">Caption <span class="font-normal">(optional)</span></label>
+            <input id="galleryCaption" type="text" maxlength="140" placeholder="e.g. Verified. Scanned. In." class="w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs" />
+          </div>
+        </div>
+
+        <div class="space-y-3">
+          <label for="galleryFilesInput" class="block text-[11px] font-semibold kuri-text-secondary">Add photos to upload queue (JPG, PNG, WebP, max 5 MB each — pick multiple or add more in batches)</label>
+          <div class="flex flex-col sm:flex-row gap-2.5">
+            <input id="galleryFilesInput" type="file" accept="image/jpeg,image/png,image/webp" multiple onchange="handleGalleryFilesSelected(event)" class="w-full sm:flex-1 kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs file:mr-3 file:rounded-lg file:border-0 file:bg-[#D20000]/10 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-[#D20000]" />
+            <button id="galleryUploadBtn" type="button" onclick="handleGalleryBatchUpload()" ${staged.length ? '' : 'disabled'} class="min-h-[44px] px-5 rounded-xl bg-[#D20000] hover:bg-[#B91C1C] dark:hover:bg-[#E10600] disabled:opacity-45 text-white text-xs font-bold inline-flex items-center justify-center gap-2 transition shrink-0">
+              <i data-lucide="upload" class="w-4 h-4"></i>
+              <span>${staged.length ? `Upload ${staged.length} Photo${staged.length === 1 ? '' : 's'}` : 'Upload to Gallery'}</span>
+            </button>
+          </div>
+
+          ${staged.length ? `
+            <div class="kuri-surface border rounded-xl p-3 space-y-2">
+              <div class="flex items-center justify-between text-[11px]">
+                <span class="font-mono font-bold kuri-text-primary">${staged.length} photo${staged.length === 1 ? '' : 's'} queued</span>
+                <button type="button" onclick="clearGalleryQueue()" class="text-zinc-500 hover:text-[#D20000] font-semibold">Clear queue</button>
+              </div>
+              <div class="flex flex-wrap gap-2">
+                ${staged.map((entry, idx) => `
+                  <div class="relative w-16 h-20 rounded-lg overflow-hidden border border-zinc-300 dark:border-zinc-700 bg-zinc-950">
+                    <img src="${escapeHtml(entry.previewUrl)}" alt="${escapeHtml(entry.file.name)}" class="w-full h-full object-cover" />
+                    <button type="button" onclick="removeQueuedGalleryFile(${idx})" aria-label="Remove queued photo" class="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/80 text-white flex items-center justify-center hover:bg-[#D20000] transition">
+                      <i data-lucide="x" class="w-3 h-3"></i>
+                    </button>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          ` : ''}
+          <p id="galleryUploadError" class="hidden text-xs text-red-600 dark:text-red-400"></p>
+        </div>
+      </div>
+
+      ${
+        items.length === 0
+          ? `
+        <div class="kuri-surface border rounded-2xl p-10 text-center space-y-2">
+          <i data-lucide="images" class="w-7 h-7 text-zinc-500 mx-auto"></i>
+          <div class="text-sm font-bold kuri-text-primary">No Social Proof Photos Yet</div>
+          <p class="text-xs kuri-text-secondary">Upload check-in or event photos above to display the gallery on the landing page.</p>
+        </div>
+      `
+          : `
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
+          ${items
+            .map(
+              (item) => `
+            <div class="kuri-card border rounded-2xl overflow-hidden flex flex-col">
+              <div class="aspect-[3/4] bg-zinc-950 overflow-hidden">
+                <img src="${escapeHtml(item.image_url)}" alt="${escapeHtml(item.caption || item.event_label || 'Gallery photo')}" loading="lazy" class="w-full h-full object-cover" />
+              </div>
+              <div class="p-3 space-y-2 flex-1 flex flex-col justify-between">
+                <div class="space-y-1.5 min-w-0">
+                  <input id="galleryItemLabel_${escapeHtml(item.id)}" type="text" maxlength="80" value="${escapeHtml(item.event_label || '')}" placeholder="Event name" class="w-full kuri-input border rounded-lg px-2.5 py-1.5 text-xs" />
+                  ${item.caption ? `<div class="text-[11px] kuri-text-secondary line-clamp-2">${escapeHtml(item.caption)}</div>` : ''}
+                </div>
+                <div class="flex gap-1.5">
+                  <button type="button" onclick="handleSaveGalleryItemLabel('${escapeHtml(item.id)}')" class="flex-1 min-h-[36px] rounded-xl kuri-surface border kuri-text-primary text-xs font-bold hover:opacity-85 transition">Save Name</button>
+                  <button type="button" onclick="handleDeleteGalleryItem('${escapeHtml(item.id)}')" class="min-h-[36px] px-3 rounded-xl bg-red-50 dark:bg-red-950/40 hover:bg-red-100 dark:hover:bg-red-950 border border-red-200 dark:border-red-900/60 text-red-600 dark:text-red-400 text-xs font-bold inline-flex items-center justify-center transition" title="Remove">
+                    <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                  </button>
+                </div>
+              </div>
+            </div>
+          `
+            )
+            .join('')}
+        </div>
+      `
+      }
+    </div>
+  `;
+}
+
+function handleGalleryFilesSelected(e) {
+  const files = Array.from(e.currentTarget?.files || []);
+  if (!files.length) return;
+  if (!Array.isArray(adminState.galleryPendingFiles)) {
+    adminState.galleryPendingFiles = [];
+  }
+  for (const file of files) {
+    adminState.galleryPendingFiles.push({
+      file,
+      previewUrl: URL.createObjectURL(file),
+    });
+  }
+  e.currentTarget.value = '';
+  renderAdminApp();
+}
+
+function removeQueuedGalleryFile(index) {
+  const list = adminState.galleryPendingFiles || [];
+  const [removed] = list.splice(index, 1);
+  if (removed?.previewUrl) URL.revokeObjectURL(removed.previewUrl);
+  renderAdminApp();
+}
+
+function clearGalleryQueue() {
+  for (const entry of adminState.galleryPendingFiles || []) {
+    if (entry?.previewUrl) URL.revokeObjectURL(entry.previewUrl);
+  }
+  adminState.galleryPendingFiles = [];
+  renderAdminApp();
+}
+
+async function handleGalleryBatchUpload() {
+  const staged = Array.isArray(adminState.galleryPendingFiles) ? adminState.galleryPendingFiles : [];
+  const errEl = document.getElementById('galleryUploadError');
+  const btn = document.getElementById('galleryUploadBtn');
+  if (!staged.length) {
+    if (errEl) {
+      errEl.textContent = 'Select at least one photo first.';
+      errEl.classList.remove('hidden');
+    }
+    return;
+  }
+  errEl?.classList.add('hidden');
+  const eventLabel = document.getElementById('galleryEventLabel')?.value || '';
+  const caption = document.getElementById('galleryCaption')?.value || '';
+  if (btn) btn.disabled = true;
+  let uploaded = 0;
+  let lastError = null;
+  const remaining = [];
+  for (let i = 0; i < staged.length; i += 1) {
+    if (btn) btn.innerHTML = `<i data-lucide="loader-circle" class="w-4 h-4 animate-spin"></i><span>Uploading ${i + 1}/${staged.length}...</span>`;
+    window.lucide?.createIcons?.();
+    try {
+      await addSocialProofItem({
+        file: staged[i].file,
+        caption,
+        eventLabel,
+        userId: adminState.auth.id,
+      });
+      if (staged[i].previewUrl) URL.revokeObjectURL(staged[i].previewUrl);
+      uploaded += 1;
+    } catch (err) {
+      lastError = err;
+      remaining.push(staged[i]);
+    }
+  }
+  adminState.galleryPendingFiles = remaining;
+  if (uploaded > 0) {
+    showToast(`Uploaded ${uploaded} photo${uploaded === 1 ? '' : 's'} to Social Proof Gallery.`, 'adminToast', 'adminToastText');
+  } else if (lastError) {
+    showToast(lastError.message || 'Could not upload gallery photo.', 'adminToast', 'adminToastText');
+  }
+  renderAdminApp();
+  if (lastError) {
+    const nextErr = document.getElementById('galleryUploadError');
+    if (nextErr) {
+      nextErr.textContent = lastError.message || 'Some photos could not be uploaded.';
+      nextErr.classList.remove('hidden');
+    }
+  }
+}
+
+async function handleSaveGalleryItemLabel(itemId) {
+  const item = getSocialProofGallery().find((entry) => entry.id === itemId);
+  const input = document.getElementById(`galleryItemLabel_${itemId}`);
+  if (!item || !input) return;
+  try {
+    await updateSocialProofItem(itemId, {
+      eventLabel: input.value,
+      caption: item.caption || '',
+    });
+    showToast('Event name updated.', 'adminToast', 'adminToastText');
+    renderAdminApp();
+  } catch (err) {
+    showToast(err.message || 'Could not update event name.', 'adminToast', 'adminToastText');
+  }
+}
+
+async function handleDeleteGalleryItem(itemId) {
+  const item = getSocialProofGallery().find((entry) => entry.id === itemId);
+  if (!item) return;
+  try {
+    await deleteSocialProofItem(item);
+    showToast('Photo removed from Social Proof Gallery.', 'adminToast', 'adminToastText');
+    renderAdminApp();
+  } catch (err) {
+    showToast(err.message || 'Could not remove photo.', 'adminToast', 'adminToastText');
+  }
 }
 
 function renderAdminOrganizersTab() {
@@ -3293,12 +4231,15 @@ function renderAdminApp() {
         { id: 'events', label: 'Publish & Manage', icon: 'calendar-plus' },
         { id: 'applicants', label: 'Applicant Queue', icon: 'users' },
         { id: 'scanner', label: 'Door Check-In', icon: 'scan-line' },
-        ...(isSuperAdmin ? [{ id: 'organizers', label: 'Organizers & Permissions', icon: 'shield' }] : []),
+        ...(isSuperAdmin ? [
+          { id: 'gallery', label: 'Social Proof Gallery', icon: 'images' },
+          { id: 'organizers', label: 'Organizers & Permissions', icon: 'shield' },
+        ] : []),
       ];
 
   if (isDoorStaff) {
     adminState.activeTab = 'scanner';
-  } else if (!isSuperAdmin && adminState.activeTab === 'organizers') {
+  } else if (!isSuperAdmin && (adminState.activeTab === 'organizers' || adminState.activeTab === 'gallery')) {
     adminState.activeTab = 'events';
   }
 
@@ -3437,9 +4378,11 @@ function renderAdminApp() {
               ? renderAdminEventsTab(visibleEvents, isSuperAdmin)
               : adminState.activeTab === 'applicants'
                 ? renderAdminApplicantsTab(visibleEvents, visibleApps, isSuperAdmin)
-                : adminState.activeTab === 'organizers' && isSuperAdmin
-                  ? renderAdminOrganizersTab()
-                  : renderAdminScannerTab(visibleEvents, visibleApps)
+                : adminState.activeTab === 'gallery' && isSuperAdmin
+                  ? renderAdminGalleryTab()
+                  : adminState.activeTab === 'organizers' && isSuperAdmin
+                    ? renderAdminOrganizersTab()
+                    : renderAdminScannerTab(visibleEvents, visibleApps)
         }
       </div>
       ${adminState.removingApplication && isSuperAdmin ? renderRemoveApplicationModal(adminState.removingApplication) : ''}
@@ -3867,6 +4810,7 @@ function resetEventEditor() {
   adminState.customSections = [];
   adminState.previewDraft = null;
   adminState.previewPostOpen = false;
+  resetPriorityStudio();
 }
 
 function editEvent(eventId) {
@@ -3881,7 +4825,23 @@ function editEvent(eventId) {
   }
 
   releaseEventPosterPreview();
+  resetPriorityStudio();
   adminState.editingEventId = event.id;
+  const pCfg = event.priorityConfig || event.priority_config || {};
+  adminState.priorityStudio.label = pCfg.label || 'Priority Member';
+  adminState.priorityStudio.percent = Number(pCfg.percent) || 32;
+  adminState.priorityStudio.overflowMode = pCfg.overflowMode || 'floor';
+  adminState.priorityStudio.released = Boolean(pCfg.released);
+  adminState.priorityStudio.emailQuestionId = pCfg.emailQuestionId || '';
+  adminState.priorityStudio.customQuestionId = pCfg.customQuestionId || '';
+  getEventPriorityMembers(event.id)
+    .then((members) => {
+      if (adminState.editingEventId === event.id) {
+        adminState.priorityStudio.savedMembers = members;
+        refreshPriorityQuotaPanel();
+      }
+    })
+    .catch(() => {});
   const { channels, rules } = getEventEligibilityRequirements(event);
   const presetIds = new Set(PRESET_COMMUNITIES.map((community) => community.id));
   adminState.customCommunities = channels
@@ -4083,6 +5043,18 @@ function buildOrganizerEventDraft(editingEvent) {
     venue: venue || null,
     city: city || null,
     capacity: Number.isFinite(capacity) && capacity > 0 ? capacity : null,
+    priorityConfig: modules.priorityQuota
+      ? {
+          enabled: true,
+          label: (fieldValue('evPriorityLabel') || adminState.priorityStudio.label || 'Priority Member').trim(),
+          percent: Math.min(99, Math.max(1, Number(fieldValue('evPriorityPercent') || adminState.priorityStudio.percent) || 32)),
+          overflowMode: adminState.priorityStudio.overflowMode || 'floor',
+          released: Boolean(adminState.priorityStudio.released),
+          emailQuestionId: adminState.priorityStudio.emailQuestionId || '',
+          customQuestionId: adminState.priorityStudio.customQuestionId || '',
+          memberCount: adminState.priorityStudio.savedMembers.length,
+        }
+      : { enabled: false },
     passMode: document.getElementById('evPassMode')?.value || 'qr_entry',
     ctaLabel: fieldValue('evCtaLabel') || null,
     overview: fieldValue('evOverview') || null,
@@ -4245,6 +5217,18 @@ async function handlePublishEvent(e) {
       ? uploadedPoster?.path || editingEvent?.posterPath || null
       : null;
     await saveEvent(draft);
+    if (draft.priorityConfig?.enabled) {
+      if (adminState.priorityStudio.pendingEntries.length > 0) {
+        await saveEventPriorityMembers(
+          draft.id,
+          adminState.priorityStudio.pendingEntries,
+          adminState.priorityStudio.appendMode
+        );
+      } else if (editingEvent) {
+        await reconcileEventPriorityMatches(draft.id);
+      }
+      await window.KuriNewData.initializeAdminData();
+    }
   } catch (error) {
     hapticNotification('error');
     let message = error.message || (editingEvent ? 'Could not update the event.' : 'Could not publish the event.');
@@ -4403,7 +5387,57 @@ function setApplicantStatusFilter(val) {
   renderAdminApp();
 }
 
+function setApplicantPriorityFilter(val) {
+  adminState.filterPriority = val;
+  renderAdminApp();
+}
+
+async function handleReconcilePriority(eventId) {
+  try {
+    const res = await reconcileEventPriorityMatches(eventId);
+    await window.KuriNewData.initializeAdminData();
+    showToast(`Re-scanned ${res.total_count ?? 0} applicants (${res.matched_count ?? 0} matched).`, 'adminToast', 'adminToastText');
+    renderAdminApp();
+  } catch (err) {
+    showToast(err.message || 'Could not re-scan applicants.', 'adminToast', 'adminToastText');
+  }
+}
+
+async function handleToggleReleasePriorityQuota(eventId) {
+  const ev = getEvents().find((item) => item.id === eventId);
+  if (!ev) return;
+  const currentCfg = ev.priorityConfig || ev.priority_config || {};
+  const nextReleased = !currentCfg.released;
+  try {
+    await saveEvent({
+      ...ev,
+      priorityConfig: {
+        ...currentCfg,
+        enabled: true,
+        released: nextReleased,
+      },
+    });
+    showToast(nextReleased ? 'Unused priority quota released to general pool.' : 'Priority quota locked.', 'adminToast', 'adminToastText');
+    renderAdminApp();
+  } catch (err) {
+    showToast(err.message || 'Could not update quota lock.', 'adminToast', 'adminToastText');
+  }
+}
+
 async function handleUpdateAppStatus(passId, status) {
+  if (status === 'APPROVED') {
+    const targetApp = getApplications().find((a) => a.passId === passId);
+    const targetEv = targetApp ? getEvents().find((e) => e.id === targetApp.eventId) : null;
+    if (targetApp && targetEv && !targetApp.priorityMatched) {
+      const stats = getEventPriorityStats(targetEv, getApplications());
+      if (stats && stats.hasCapacity && !stats.released && stats.approvedGeneral >= stats.generalSeats && stats.approvedPriority < stats.reservedSeats) {
+        const proceed = window.confirm(
+          `General pool is full (${stats.approvedGeneral}/${stats.generalSeats}). ${stats.reservedSeats - stats.approvedPriority} seats are still reserved for ${stats.label}. Approve anyway?`
+        );
+        if (!proceed) return;
+      }
+    }
+  }
   try {
     await updateApplicationStatus(passId, status);
     hapticNotification(status === 'APPROVED' ? 'success' : 'warning');
@@ -4728,7 +5762,7 @@ async function bootstrap() {
       const deepEventId = startParam?.startsWith('event_')
         ? startParam.slice('event_'.length)
         : params.get('event');
-      const deepEvent = getEvents().find((e) => e.id === deepEventId && e.status === 'OPEN');
+      const deepEvent = getEvents().find((e) => e.id === deepEventId && ['OPEN', 'CLOSED'].includes(e.status));
       if (deepEvent) setActiveEventDetail(deepEvent);
     }
 
@@ -4825,12 +5859,30 @@ Object.assign(window, {
   handleCreateStaffAccount,
   setApplicantEventFilter,
   setApplicantStatusFilter,
+  setApplicantPriorityFilter,
+  handleReconcilePriority,
+  handleToggleReleasePriorityQuota,
+  handlePriorityFileUpload,
+  handlePrioritySheetChange,
+  handlePriorityMappingChange,
+  handlePriorityPasteInput,
+  handleDeleteSavedPriorityMember,
   handleUpdateAppStatus,
   confirmRemoveApplication,
   closeRemoveApplicationModal,
   executeRemoveApplication,
   exportApplicantsCsv,
   setScannerEvent,
+  openGalleryLightbox,
+  stepGalleryLightbox,
+  closeGalleryLightbox,
+  scrollGalleryStrip,
+  handleGalleryFilesSelected,
+  removeQueuedGalleryFile,
+  clearGalleryQueue,
+  handleGalleryBatchUpload,
+  handleSaveGalleryItemLabel,
+  handleDeleteGalleryItem,
   handleScanQr,
   handleManualCheckIn,
 });

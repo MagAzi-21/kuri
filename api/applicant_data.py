@@ -1,6 +1,7 @@
 import json
 import logging
 import os
+import re
 import secrets
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler
@@ -192,6 +193,70 @@ def _validate_custom_answers(event_payload, submitted_answers):
     return cleaned_answers
 
 
+def _normalize_priority_phone(raw_value):
+    digits = re.sub(r"\D", "", str(raw_value or ""))
+    if not digits:
+        return ""
+    if len(digits) >= 12 and digits.startswith("251"):
+        digits = digits[3:]
+    elif len(digits) == 10 and digits.startswith("0"):
+        digits = digits[1:]
+    return digits
+
+
+def _match_priority_member(event_id, priority_config, cleaned_applicant, custom_answers, project_url, api_key):
+    if not isinstance(priority_config, dict) or not priority_config.get("enabled"):
+        return False, None, None
+
+    label = str(priority_config.get("label") or "").strip() or "Priority"
+    email_qid = str(priority_config.get("emailQuestionId") or "").strip()
+    custom_qid = str(priority_config.get("customQuestionId") or "").strip()
+
+    candidates = []
+    email_val = ""
+    if email_qid and isinstance(custom_answers, dict):
+        email_val = str(custom_answers.get(email_qid) or "").strip().lower()
+    if not email_val and isinstance(custom_answers, dict):
+        for val in custom_answers.values():
+            if isinstance(val, str) and re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", val.strip()):
+                email_val = val.strip().lower()
+                break
+    if email_val:
+        candidates.append(("email", email_val))
+
+    phone_val = _normalize_priority_phone(cleaned_applicant.get("phone", ""))
+    if phone_val:
+        candidates.append(("phone", phone_val))
+
+    handle_val = re.sub(r"^@+", "", str(cleaned_applicant.get("handle") or "").strip().lower())
+    if handle_val:
+        candidates.append(("handle", handle_val))
+
+    if custom_qid and isinstance(custom_answers, dict):
+        custom_val = str(custom_answers.get(custom_qid) or "").strip().lower()
+        if custom_val:
+            candidates.append(("custom", custom_val))
+
+    for id_type, id_norm in candidates:
+        rows = _supabase_request(
+            "GET",
+            "event_priority_members",
+            api_key,
+            project_url,
+            params={
+                "select": "id",
+                "event_id": f"eq.{event_id}",
+                "identifier_type": f"eq.{id_type}",
+                "identifier_normalized": f"eq.{id_norm}",
+                "limit": "1",
+            },
+        )
+        if rows:
+            return True, label, id_type
+
+    return False, None, None
+
+
 def _handle_action(action, body, telegram_user, project_url, api_key, bot_token):
     telegram_id = int(telegram_user["id"])
 
@@ -253,7 +318,7 @@ def _handle_action(action, body, telegram_user, project_url, api_key, bot_token)
             api_key,
             project_url,
             params={
-                "select": "id,status,organizer_id,payload,campaign_type,pass_mode,cta_label,application_deadline,event_date,capacity,applicant_count,enabled_modules",
+                "select": "id,status,organizer_id,payload,campaign_type,pass_mode,cta_label,application_deadline,event_date,capacity,applicant_count,enabled_modules,priority_config",
                 "id": f"eq.{event_id}",
                 "status": "eq.OPEN",
                 "limit": "1",
@@ -289,9 +354,22 @@ def _handle_action(action, body, telegram_user, project_url, api_key, bot_token)
                 deadline_at = deadline_at.replace(tzinfo=timezone.utc)
             if deadline_at <= datetime.now(timezone.utc):
                 raise ValueError("The application deadline for this campaign has passed.")
+
         event_payload = event.get("payload")
         if not isinstance(event_payload, dict):
             event_payload = {}
+        schedule_mode = event_payload.get("scheduleMode")
+        raw_event_date = event.get("event_date") or event_payload.get("eventDate") or event_payload.get("dateISO")
+        if schedule_mode != "custom_text" and raw_event_date:
+            try:
+                event_at = datetime.fromisoformat(str(raw_event_date).replace("Z", "+00:00"))
+            except (AttributeError, ValueError):
+                event_at = None
+            if event_at is not None:
+                if event_at.tzinfo is None:
+                    event_at = event_at.replace(tzinfo=timezone.utc)
+                if event_at <= datetime.now(timezone.utc):
+                    raise ValueError("Registration has closed because this event has already started or ended.")
         _validate_event_eligibility(event_payload, body, telegram_user, bot_token)
         custom_answers = _validate_custom_answers(
             event_payload,
@@ -333,6 +411,17 @@ def _handle_action(action, body, telegram_user, project_url, api_key, bot_token)
             or event_payload.get("organizer")
             or "Kuri Creatives & Events"
         )
+        priority_config = event.get("priority_config")
+        if not isinstance(priority_config, dict) or not priority_config:
+            priority_config = event_payload.get("priorityConfig")
+        priority_matched, priority_label, priority_matched_by = _match_priority_member(
+            event["id"],
+            priority_config,
+            cleaned_applicant,
+            custom_answers,
+            project_url,
+            api_key,
+        )
         record = {
             "passId": pass_id,
             "passCode": None,
@@ -347,6 +436,9 @@ def _handle_action(action, body, telegram_user, project_url, api_key, bot_token)
             "dateDisplay": event_payload.get("dateDisplay", ""),
             "venue": event_payload.get("venue", ""),
             "answers": custom_answers,
+            "priorityMatched": priority_matched,
+            "priorityLabel": priority_label,
+            **({"priorityMatchedBy": priority_matched_by} if priority_matched_by else {}),
             **cleaned_applicant,
             "checkedIn": False,
             "checkedInAt": None,

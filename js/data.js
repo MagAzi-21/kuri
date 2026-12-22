@@ -3,9 +3,11 @@
     EVENTS: 'kuri_prod_events_v1',
     APPLICATIONS: 'kuri_all_applications_v1',
     ORGANIZERS: 'kuri_organizers_v1',
+    GALLERY: 'kuri_social_proof_gallery_v1',
   };
   const LEGACY_MIGRATION_KEY = 'kuri_supabase_legacy_migration_v1';
   const EVENT_POSTER_BUCKET = 'event-posters';
+  const GALLERY_BUCKET = 'social-proof-gallery';
   const MAX_EVENT_POSTER_SIZE = 5 * 1024 * 1024;
   const EVENT_POSTER_EXTENSIONS = {
     'image/jpeg': 'jpg',
@@ -15,6 +17,7 @@
 
   let EVENTS_DATA = [];
   let APPLICATIONS_DATA = [];
+  let GALLERY_DATA = [];
   const supabase = window.KuriSupabase?.client;
 
   function requireSupabase() {
@@ -32,6 +35,10 @@
       && Object.keys(row.enabled_modules).length
       ? row.enabled_modules
       : payload.enabledModules;
+    const priorityConfig = row.priority_config && typeof row.priority_config === 'object'
+      && Object.keys(row.priority_config).length
+      ? row.priority_config
+      : payload.priorityConfig || {};
     return {
       ...payload,
       id: row.id,
@@ -53,6 +60,7 @@
         ? row.custom_sections
         : payload.customSections || [],
       enabledModules,
+      priorityConfig,
       passMode: row.pass_mode || payload.passMode || 'qr_entry',
       ctaLabel: row.cta_label || payload.ctaLabel || 'Apply Now',
       applicantCount: Number(row.applicant_count) || 0,
@@ -79,6 +87,17 @@
   function cacheEvents(events) {
     writeJson(STORAGE_KEYS.EVENTS, events);
     EVENTS_DATA = events;
+  }
+
+  function cacheGallery(items) {
+    writeJson(STORAGE_KEYS.GALLERY, items);
+    GALLERY_DATA = items;
+  }
+
+  function getSocialProofGallery() {
+    const list = readJson(STORAGE_KEYS.GALLERY, []);
+    GALLERY_DATA = Array.isArray(list) ? list : [];
+    return GALLERY_DATA;
   }
 
   function cacheApplications(applications) {
@@ -192,6 +211,9 @@
       custom_sections: Array.isArray(record.customSections) ? record.customSections : [],
       enabled_modules: record.enabledModules && typeof record.enabledModules === 'object'
         ? record.enabledModules
+        : {},
+      priority_config: record.priorityConfig && typeof record.priorityConfig === 'object'
+        ? record.priorityConfig
         : {},
       pass_mode: record.passMode || 'qr_entry',
       cta_label: record.ctaLabel || 'Apply Now',
@@ -746,17 +768,24 @@
   }
 
   async function initializePublicData() {
-    const { data, error } = await requireSupabase()
-      .from('events')
-      .select('id,status,featured,organizer_id,date_iso,event_date,campaign_type,application_deadline,capacity,location,city,category,banner_url,custom_sections,enabled_modules,pass_mode,cta_label,applicant_count,payload,created_at')
-      .eq('status', 'OPEN')
-      .order('featured', { ascending: false })
-      .order('date_iso', { ascending: true });
-    throwOnSupabaseError(error);
-
-    const remoteOpenEvents = (data || []).map(mapEventRow);
-    const cachedClosedEvents = getEvents().filter((event) => event.status !== 'OPEN');
-    cacheEvents([...remoteOpenEvents, ...cachedClosedEvents]);
+    const [eventsRes, galleryRes] = await Promise.all([
+      requireSupabase()
+        .from('events')
+        .select('id,status,featured,organizer_id,date_iso,event_date,campaign_type,application_deadline,capacity,location,city,category,banner_url,custom_sections,enabled_modules,priority_config,pass_mode,cta_label,applicant_count,payload,created_at')
+        .in('status', ['OPEN', 'CLOSED'])
+        .order('featured', { ascending: false })
+        .order('date_iso', { ascending: true }),
+      requireSupabase()
+        .from('social_proof_gallery')
+        .select('id,image_url,image_path,caption,event_label,sort_order,created_at')
+        .order('sort_order', { ascending: true })
+        .order('created_at', { ascending: false }),
+    ]);
+    throwOnSupabaseError(eventsRes.error);
+    cacheEvents((eventsRes.data || []).map(mapEventRow));
+    if (!galleryRes.error) {
+      cacheGallery(galleryRes.data || []);
+    }
   }
 
   async function initializeMiniAppData(user) {
@@ -900,7 +929,7 @@
     await migrateLegacyLocalData(client, auth);
     let eventQuery = client
       .from('events')
-      .select('id,status,featured,organizer_id,date_iso,event_date,campaign_type,application_deadline,capacity,location,city,category,banner_url,custom_sections,enabled_modules,pass_mode,cta_label,applicant_count,payload,created_at')
+      .select('id,status,featured,organizer_id,date_iso,event_date,campaign_type,application_deadline,capacity,location,city,category,banner_url,custom_sections,enabled_modules,priority_config,pass_mode,cta_label,applicant_count,payload,created_at')
       .order('created_at', { ascending: false });
     let applicationQuery = client
       .from('applications')
@@ -940,11 +969,20 @@
         createdAt: profile.created_at,
       }));
       writeJson(STORAGE_KEYS.ORGANIZERS, organizers);
+
+      const { data: galleryRows, error: galleryError } = await client
+        .from('social_proof_gallery')
+        .select('id,image_url,image_path,caption,event_label,sort_order,created_at')
+        .order('sort_order', { ascending: true })
+        .order('created_at', { ascending: false });
+      if (!galleryError) {
+        cacheGallery(galleryRows || []);
+      }
     }
   }
 
   function clearAdminCache() {
-    const publicEvents = getEvents().filter((event) => event.status === 'OPEN');
+    const publicEvents = getEvents().filter((event) => ['OPEN', 'CLOSED'].includes(event.status));
     try {
       localStorage.removeItem(STORAGE_KEYS.APPLICATIONS);
       localStorage.removeItem(STORAGE_KEYS.ORGANIZERS);
@@ -958,6 +996,105 @@
   // Hydrate initial arrays
   getEvents();
   getApplications();
+
+  async function getEventPriorityMembers(eventId) {
+    const { data, error } = await requireSupabase()
+      .from('event_priority_members')
+      .select('id,event_id,identifier_type,identifier_normalized,display_label,created_at')
+      .eq('event_id', eventId)
+      .order('created_at', { ascending: false });
+    throwOnSupabaseError(error);
+    return data || [];
+  }
+
+  async function saveEventPriorityMembers(eventId, entries, appendMode = false) {
+    const { data, error } = await requireSupabase().rpc('replace_event_priority_members', {
+      target_event_id: eventId,
+      entries: Array.isArray(entries) ? entries : [],
+      append_mode: Boolean(appendMode),
+    });
+    throwOnSupabaseError(error);
+    return data || {};
+  }
+
+  async function removeEventPriorityMember(memberId) {
+    const { error } = await requireSupabase()
+      .from('event_priority_members')
+      .delete()
+      .eq('id', memberId);
+    throwOnSupabaseError(error);
+  }
+
+  async function reconcileEventPriorityMatches(eventId) {
+    const { data, error } = await requireSupabase().rpc('reconcile_event_priority_matches', {
+      target_event_id: eventId,
+    });
+    throwOnSupabaseError(error);
+    return data || {};
+  }
+
+  async function addSocialProofItem({ file, caption = '', eventLabel = '', userId = null }) {
+    const extension = EVENT_POSTER_EXTENSIONS[file?.type];
+    if (!extension) throw new Error('Choose a JPG, PNG, or WebP image.');
+    if (file.size > MAX_EVENT_POSTER_SIZE) throw new Error('Gallery images must be 5 MB or smaller.');
+
+    const client = requireSupabase();
+    const path = `gallery/${Date.now()}-${Math.random().toString(36).slice(2)}.${extension}`;
+    const { data: uploadData, error: uploadError } = await client
+      .storage.from(GALLERY_BUCKET)
+      .upload(path, file, { cacheControl: '3600', upsert: false });
+    throwOnSupabaseError(uploadError);
+
+    const { data: urlData } = client.storage.from(GALLERY_BUCKET).getPublicUrl(uploadData.path);
+    const { data: row, error: insertError } = await client
+      .from('social_proof_gallery')
+      .insert({
+        image_url: urlData.publicUrl,
+        image_path: uploadData.path,
+        caption: String(caption || '').trim() || null,
+        event_label: String(eventLabel || '').trim() || null,
+        created_by: userId || null,
+      })
+      .select('id,image_url,image_path,caption,event_label,sort_order,created_at')
+      .single();
+    if (insertError) {
+      await client.storage.from(GALLERY_BUCKET).remove([uploadData.path]).catch(() => {});
+      throwOnSupabaseError(insertError);
+    }
+    const next = [row, ...getSocialProofGallery()];
+    cacheGallery(next);
+    return row;
+  }
+
+  async function updateSocialProofItem(id, { eventLabel = '', caption = '' }) {
+    const client = requireSupabase();
+    const { data: row, error } = await client
+      .from('social_proof_gallery')
+      .update({
+        event_label: String(eventLabel || '').trim() || null,
+        caption: String(caption || '').trim() || null,
+      })
+      .eq('id', id)
+      .select('id,image_url,image_path,caption,event_label,sort_order,created_at')
+      .single();
+    throwOnSupabaseError(error);
+    cacheGallery(getSocialProofGallery().map((entry) => (entry.id === id ? row : entry)));
+    return row;
+  }
+
+  async function deleteSocialProofItem(item) {
+    if (!item?.id) return;
+    const client = requireSupabase();
+    const { error } = await client
+      .from('social_proof_gallery')
+      .delete()
+      .eq('id', item.id);
+    throwOnSupabaseError(error);
+    if (item.image_path) {
+      await client.storage.from(GALLERY_BUCKET).remove([item.image_path]).catch(() => {});
+    }
+    cacheGallery(getSocialProofGallery().filter((entry) => entry.id !== item.id));
+  }
 
   window.KuriNewData = {
     STORAGE_KEYS,
@@ -985,6 +1122,14 @@
     removeApplication,
     markApplicationCheckedIn,
     getEventApplicantCount,
+    getSocialProofGallery,
+    addSocialProofItem,
+    updateSocialProofItem,
+    deleteSocialProofItem,
+    getEventPriorityMembers,
+    saveEventPriorityMembers,
+    removeEventPriorityMember,
+    reconcileEventPriorityMatches,
     loadUserProfile,
     saveUserProfile,
     getUserPasses,

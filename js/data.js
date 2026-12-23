@@ -1096,6 +1096,10 @@
     cacheGallery(getSocialProofGallery().filter((entry) => entry.id !== item.id));
   }
 
+  async function checkEventPriorityMembership(eventId, identifier) {
+    return callApplicantApi('priority.check', { eventId, identifier });
+  }
+
   window.KuriNewData = {
     STORAGE_KEYS,
     EVENTS_DATA,
@@ -1122,6 +1126,7 @@
     removeApplication,
     markApplicationCheckedIn,
     getEventApplicantCount,
+    checkEventPriorityMembership,
     getSocialProofGallery,
     addSocialProofItem,
     updateSocialProofItem,

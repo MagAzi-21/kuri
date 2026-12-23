@@ -298,6 +298,68 @@ def _handle_action(action, body, telegram_user, project_url, api_key, bot_token)
         )
         return {"profile": profile}
 
+    if action == "priority.check":
+        event_id = body.get("eventId")
+        identifier = str(body.get("identifier") or "").strip()
+        if not isinstance(event_id, str) or not event_id.strip():
+            raise ValueError("An event ID is required.")
+        if not identifier:
+            raise ValueError("Enter your email, phone, or @handle to check.")
+        event_id = event_id.strip()
+
+        event_rows = _supabase_request(
+            "GET",
+            "events",
+            api_key,
+            project_url,
+            params={
+                "select": "id,priority_config,payload",
+                "id": f"eq.{event_id}",
+                "limit": "1",
+            },
+        )
+        if not event_rows:
+            raise ValueError("Event not found.")
+        event = event_rows[0]
+        event_payload = event.get("payload") if isinstance(event.get("payload"), dict) else {}
+        priority_config = event.get("priority_config")
+        if not isinstance(priority_config, dict) or not priority_config:
+            priority_config = event_payload.get("priorityConfig")
+        if not isinstance(priority_config, dict) or not priority_config.get("enabled"):
+            return {"matched": False, "label": "Member"}
+
+        label = str(priority_config.get("label") or "").strip() or "Member"
+        candidates = []
+        if re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", identifier):
+            candidates.append(("email", identifier.lower()))
+        else:
+            phone_norm = _normalize_priority_phone(identifier)
+            if phone_norm and len(phone_norm) >= 7:
+                candidates.append(("phone", phone_norm))
+            handle_norm = re.sub(r"^@+", "", identifier.lower())
+            if handle_norm:
+                candidates.append(("handle", handle_norm))
+            candidates.append(("custom", identifier.lower()))
+
+        for id_type, id_norm in candidates:
+            rows = _supabase_request(
+                "GET",
+                "event_priority_members",
+                api_key,
+                project_url,
+                params={
+                    "select": "id",
+                    "event_id": f"eq.{event_id}",
+                    "identifier_type": f"eq.{id_type}",
+                    "identifier_normalized": f"eq.{id_norm}",
+                    "limit": "1",
+                },
+            )
+            if rows:
+                return {"matched": True, "label": label}
+
+        return {"matched": False, "label": label}
+
     if action == "application.create":
         event_id = body.get("eventId")
         if not isinstance(event_id, str) or not event_id.strip():

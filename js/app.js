@@ -17,6 +17,7 @@ const {
   removeApplication,
   markApplicationCheckedIn,
   getEventApplicantCount,
+  checkEventPriorityMembership,
   getSocialProofGallery,
   addSocialProofItem,
   updateSocialProofItem,
@@ -1521,6 +1522,23 @@ function renderMiniAppEventDetailView(eventId) {
               </div>
             </div>
 
+            ${(ev.priorityConfig?.enabled || ev.priority_config?.enabled) ? (() => {
+              const memberLabel = escapeHtml((ev.priorityConfig?.label || ev.priority_config?.label || 'Member').trim());
+              return `
+                <div id="priorityCheckCard" class="kuri-surface border rounded-xl p-3.5 space-y-2.5">
+                  <div>
+                    <div class="text-xs font-bold kuri-text-primary">${memberLabel} Verification <span class="font-normal kuri-text-secondary">(optional)</span></div>
+                    <p class="text-[11px] kuri-text-secondary mt-0.5">Already a ${memberLabel}? Check your membership below, or continue your application.</p>
+                  </div>
+                  <div class="flex gap-2 min-w-0">
+                    <input id="priorityCheckInput" type="text" maxlength="160" placeholder="Email, phone, or @handle" class="min-w-0 w-full flex-1 kuri-input border rounded-xl px-3 py-2 text-base sm:text-xs" />
+                    <button id="priorityCheckBtn" type="button" onclick="handleApplicantPriorityCheck('${escapeHtml(ev.id)}')" class="shrink-0 min-h-[40px] px-4 rounded-xl kuri-card border text-xs font-bold kuri-text-primary hover:opacity-85 transition">Check</button>
+                  </div>
+                  <p id="priorityCheckResult" class="hidden text-xs font-medium"></p>
+                </div>
+              `;
+            })() : ''}
+
             <button type="submit" class="w-full py-3.5 rounded-xl bg-[#D20000] hover:bg-[#B91C1C] dark:hover:bg-[#E10600] disabled:opacity-60 disabled:cursor-not-allowed text-white font-extrabold text-xs tracking-wider uppercase flex items-center justify-center gap-2 transition active:scale-[0.98] shadow-lg shadow-red-950/30">
               <i data-lucide="check-circle" class="w-4 h-4"></i>
               <span>${escapeHtml(ev.ctaLabel || 'Apply Now')}</span>
@@ -2140,6 +2158,53 @@ function updatePitchCounter() {
   const counter = document.getElementById('pitchCounter');
   if (el && counter) {
     counter.textContent = `${el.value.length}/200`;
+  }
+}
+
+async function handleApplicantPriorityCheck(eventId) {
+  const input = document.getElementById('priorityCheckInput');
+  const resultEl = document.getElementById('priorityCheckResult');
+  const btn = document.getElementById('priorityCheckBtn');
+  const fallback = document.getElementById('appPhone')?.value.trim() || document.getElementById('appHandle')?.value.trim() || '';
+  const identifier = (input?.value || '').trim() || fallback;
+  if (!identifier) {
+    if (resultEl) {
+      resultEl.textContent = 'Enter your email, phone, or @handle to check.';
+      resultEl.className = 'text-xs font-medium text-amber-600 dark:text-amber-400';
+      resultEl.classList.remove('hidden');
+    }
+    input?.focus();
+    return;
+  }
+  if (input && !input.value.trim()) input.value = identifier;
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Checking...';
+  }
+  try {
+    const res = await checkEventPriorityMembership(eventId, identifier);
+    const label = res?.label || 'Member';
+    if (resultEl) {
+      if (res?.matched) {
+        resultEl.textContent = `${label} membership verified.`;
+        resultEl.className = 'text-xs font-semibold text-emerald-600 dark:text-emerald-400';
+      } else {
+        resultEl.textContent = `${label} membership not approved, but you can continue your application.`;
+        resultEl.className = 'text-xs font-medium kuri-text-secondary';
+      }
+      resultEl.classList.remove('hidden');
+    }
+  } catch (err) {
+    if (resultEl) {
+      resultEl.textContent = err.message || 'Could not verify right now, but you can continue your application.';
+      resultEl.className = 'text-xs font-medium kuri-text-secondary';
+      resultEl.classList.remove('hidden');
+    }
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = 'Check';
+    }
   }
 }
 
@@ -5988,6 +6053,7 @@ Object.assign(window, {
   selectAppRole,
   setSquadMode,
   updatePitchCounter,
+  handleApplicantPriorityCheck,
   submitApplication,
   copyPassCode,
   sharePassInvite,

@@ -466,14 +466,17 @@ function getEventRegistrationState(event) {
   if (!event) {
     return { isOpen: false, statusLabel: 'CLOSED', reason: 'This event is unavailable.' };
   }
+  const modules = getEventEnabledModules(event);
   const now = Date.now();
-  const deadlineMs = event.applicationDeadline ? new Date(event.applicationDeadline).getTime() : NaN;
+  const scheduleActive = Boolean(modules.schedule) && event.scheduleMode !== 'custom_text';
+  const deadlineMs = scheduleActive && event.applicationDeadline ? new Date(event.applicationDeadline).getTime() : NaN;
   const deadlinePassed = Number.isFinite(deadlineMs) && deadlineMs <= now;
-  const rawEventDate = event.scheduleMode !== 'custom_text' ? (event.eventDate || event.dateISO) : null;
+  const rawEventDate = scheduleActive && event.scheduleMode !== 'application_deadline'
+    ? (event.eventDate || event.dateISO)
+    : null;
   const eventMs = rawEventDate ? new Date(rawEventDate).getTime() : NaN;
   const eventPassed = Number.isFinite(eventMs) && eventMs <= now;
 
-  const modules = getEventEnabledModules(event);
   const cap = modules.capacity && Number.isFinite(Number(event.capacity)) && Number(event.capacity) > 0
     ? Number(event.capacity)
     : null;
@@ -481,6 +484,13 @@ function getEventRegistrationState(event) {
   const capacityFull = cap !== null && count >= cap;
   const isManuallyClosed = event.status !== 'OPEN';
 
+  if (isManuallyClosed) {
+    return {
+      isOpen: false,
+      statusLabel: eventPassed ? 'PAST EVENT' : 'CLOSED',
+      reason: 'Registration has been closed by the organizer.',
+    };
+  }
   if (eventPassed) {
     return {
       isOpen: false,
@@ -495,13 +505,6 @@ function getEventRegistrationState(event) {
       reason: 'The registration deadline for this event has passed.',
     };
   }
-  if (isManuallyClosed) {
-    return {
-      isOpen: false,
-      statusLabel: 'CLOSED',
-      reason: 'Registration has been closed by the organizer.',
-    };
-  }
   if (capacityFull) {
     return {
       isOpen: false,
@@ -514,11 +517,11 @@ function getEventRegistrationState(event) {
 
 function getOpenEvents() {
   return getEvents()
-    .filter((event) => getEventRegistrationState(event).isOpen)
+    .filter((event) => event.status === 'OPEN')
     .sort((a, b) => {
       const featDiff = (b.featured ? 1 : 0) - (a.featured ? 1 : 0);
       if (featDiff !== 0) return featDiff;
-      return new Date(a.dateISO || 0) - new Date(b.dateISO || 0);
+      return new Date(a.dateISO || a.eventDate || 0) - new Date(b.dateISO || b.eventDate || 0);
     });
 }
 
@@ -751,7 +754,7 @@ function closeGalleryLightbox() {
 }
 
 function getPastEvents() {
-  return getDisplayEvents().filter((event) => !getEventRegistrationState(event).isOpen);
+  return getDisplayEvents().filter((event) => event.status === 'CLOSED');
 }
 
 function renderLandingPastEvents(pastEvents) {

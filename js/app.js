@@ -3055,7 +3055,7 @@ async function handleDeleteSavedPriorityMember(memberId) {
     adminState.priorityStudio.savedMembers = adminState.priorityStudio.savedMembers.filter((m) => m.id !== memberId);
     if (adminState.editingEventId) {
       await reconcileEventPriorityMatches(adminState.editingEventId);
-      await window.KuriNewData.initializeAdminData();
+      await window.KuriNewData.initializeAdminData(adminState.auth);
     }
     refreshPriorityQuotaPanel();
     showToast('Member removed from priority list.', 'adminToast', 'adminToastText');
@@ -5467,7 +5467,7 @@ async function handlePublishEvent(e) {
       } else if (editingEvent) {
         await reconcileEventPriorityMatches(draft.id);
       }
-      await window.KuriNewData.initializeAdminData();
+      await window.KuriNewData.initializeAdminData(adminState.auth);
     }
   } catch (error) {
     hapticNotification('error');
@@ -5636,7 +5636,7 @@ function setApplicantPriorityFilter(val) {
 async function handleReconcilePriority(eventId) {
   try {
     const res = await reconcileEventPriorityMatches(eventId);
-    await window.KuriNewData.initializeAdminData();
+    await window.KuriNewData.initializeAdminData(adminState.auth);
     showToast(`Re-scanned ${res.total_count ?? 0} applicants (${res.matched_count ?? 0} matched).`, 'adminToast', 'adminToastText');
     renderAdminApp();
   } catch (err) {

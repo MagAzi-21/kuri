@@ -925,8 +925,12 @@
   }
 
   async function initializeAdminData(auth) {
+    const resolvedAuth = auth || await window.KuriAdminAuth?.checkAdminAuth?.();
+    if (!resolvedAuth?.authenticated) {
+      throw new Error('Organizer sign-in session is missing or expired.');
+    }
     const client = requireSupabase();
-    await migrateLegacyLocalData(client, auth);
+    await migrateLegacyLocalData(client, resolvedAuth);
     let eventQuery = client
       .from('events')
       .select('id,status,featured,organizer_id,date_iso,event_date,campaign_type,application_deadline,capacity,location,city,category,banner_url,custom_sections,enabled_modules,priority_config,pass_mode,cta_label,applicant_count,payload,created_at')
@@ -936,12 +940,12 @@
       .select('pass_id,pass_code,tg_id,event_id,organizer_id,status,checked_in,checked_in_at,created_at,payload')
       .order('created_at', { ascending: false });
 
-    if (auth.role === 'DOOR_STAFF') {
+    if (resolvedAuth.role === 'DOOR_STAFF') {
       eventQuery = eventQuery.eq('status', 'OPEN');
       applicationQuery = applicationQuery.in('status', ['APPROVED', 'CHECKED_IN']);
-    } else if (auth.role !== 'SUPER_ADMIN') {
-      eventQuery = eventQuery.eq('organizer_id', auth.id);
-      applicationQuery = applicationQuery.eq('organizer_id', auth.id);
+    } else if (resolvedAuth.role !== 'SUPER_ADMIN') {
+      eventQuery = eventQuery.eq('organizer_id', resolvedAuth.id);
+      applicationQuery = applicationQuery.eq('organizer_id', resolvedAuth.id);
     }
 
     const [eventsResult, applicationsResult] = await Promise.all([eventQuery, applicationQuery]);
@@ -951,7 +955,7 @@
     cacheEvents((eventsResult.data || []).map(mapEventRow));
     cacheApplications((applicationsResult.data || []).map(mapApplicationRow));
 
-    if (auth.role === 'SUPER_ADMIN') {
+    if (resolvedAuth.role === 'SUPER_ADMIN') {
       const { data, error } = await client
         .from('profiles')
         .select('id,email,full_name,org_name,telegram_id,role,status,created_at')

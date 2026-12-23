@@ -1227,12 +1227,13 @@ function normalizeCustomQuestionOptions(rawOptions) {
   return [];
 }
 
-function renderApplicationCustomFields(event) {
+function renderApplicationCustomFields(event, savedAnswers = {}) {
   const rawQuestions = Array.isArray(event?.customQuestions)
     ? event.customQuestions
     : Array.isArray(event?.custom_questions)
       ? event.custom_questions
       : [];
+  const answers = savedAnswers && typeof savedAnswers === 'object' ? savedAnswers : {};
   return rawQuestions.map((rawQuestion, index) => {
     const question = rawQuestion && typeof rawQuestion === 'object' ? rawQuestion : { label: String(rawQuestion || '') };
     const rawId = question.id || `q_${index}`;
@@ -1244,27 +1245,29 @@ function renderApplicationCustomFields(event) {
     const inputClass = 'mt-1 w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs outline-none';
     const qType = String(question.type || 'short_text').toLowerCase();
     const options = normalizeCustomQuestionOptions(question.options);
+    const savedVal = answers[rawId];
     let control = '';
     if (qType === 'long_text' || qType === 'textarea') {
-      control = `<textarea name="${name}" maxlength="5000" rows="4" placeholder="${escapeHtml(question.placeholder || '')}" ${question.required ? 'required' : ''} class="${inputClass} resize-y"></textarea>`;
+      control = `<textarea name="${name}" maxlength="5000" rows="4" placeholder="${escapeHtml(question.placeholder || '')}" ${question.required ? 'required' : ''} class="${inputClass} resize-y">${escapeHtml(savedVal ?? '')}</textarea>`;
     } else if (qType === 'number') {
-      control = `<input name="${name}" type="number" step="1" placeholder="${escapeHtml(question.placeholder || '')}" ${question.required ? 'required' : ''} class="${inputClass}" />`;
+      control = `<input name="${name}" type="number" step="1" value="${escapeHtml(savedVal ?? '')}" placeholder="${escapeHtml(question.placeholder || '')}" ${question.required ? 'required' : ''} class="${inputClass}" />`;
     } else if (qType === 'select' || qType === 'dropdown') {
-      control = renderKuriSelect(controlId, '', [
+      control = renderKuriSelect(controlId, savedVal ?? '', [
         { value: '', label: question.placeholder || 'Choose an option' },
         ...options.map((option) => ({ value: option, label: option })),
       ], { name, label: question.label || 'Choose an option', className: 'mt-1' });
     } else if (qType === 'multi_select') {
+      const selectedSet = new Set(Array.isArray(savedVal) ? savedVal : []);
       control = `<div class="mt-2 flex flex-wrap gap-2">${options.map((option) => `
         <label class="inline-flex items-center gap-2 rounded-full kuri-card border px-3 py-2 text-xs kuri-text-primary cursor-pointer">
-          <input type="checkbox" name="${name}" value="${escapeHtml(option)}" class="accent-[#D20000]" />
+          <input type="checkbox" name="${name}" value="${escapeHtml(option)}" ${selectedSet.has(option) ? 'checked' : ''} class="accent-[#D20000]" />
           <span>${escapeHtml(option)}</span>
         </label>
       `).join('')}</div>`;
     } else if (qType === 'url' || qType === 'file_link') {
-      control = `<input name="${name}" type="url" maxlength="1000" placeholder="${escapeHtml(question.placeholder || 'https://')}" ${question.required ? 'required' : ''} class="${inputClass}" />`;
+      control = `<input name="${name}" type="url" maxlength="1000" value="${escapeHtml(savedVal ?? '')}" placeholder="${escapeHtml(question.placeholder || 'https://')}" ${question.required ? 'required' : ''} class="${inputClass}" />`;
     } else {
-      control = `<input name="${name}" type="text" maxlength="500" placeholder="${escapeHtml(question.placeholder || '')}" ${question.required ? 'required' : ''} class="${inputClass}" />`;
+      control = `<input name="${name}" type="text" maxlength="500" value="${escapeHtml(savedVal ?? '')}" placeholder="${escapeHtml(question.placeholder || '')}" ${question.required ? 'required' : ''} class="${inputClass}" />`;
     }
     return `<div><label class="block text-[11px] font-semibold kuri-text-secondary">${label} ${requiredLabel}</label>${question.helperText ? `<p class="text-[10px] kuri-text-secondary mt-1">${escapeHtml(question.helperText)}</p>` : ''}${control}</div>`;
   }).join('');
@@ -1479,8 +1482,17 @@ function renderMiniAppEventDetailView(eventId) {
             : ''
         }
 
+        ${(() => {
+          const savedDraft = getSavedApplicantDraft(ev.id);
+          const draftVal = (key, fallback = '') => (savedDraft && savedDraft[key] !== undefined && savedDraft[key] !== null ? savedDraft[key] : fallback);
+          const activeRole = draftVal('selectedRole', appState.selectedRole);
+          const activeSquadMode = draftVal('squadMode', appState.squadMode);
+          const pitchVal = draftVal('pitch', '');
+          if (savedDraft?.selectedRole) appState.selectedRole = savedDraft.selectedRole;
+          if (savedDraft?.squadMode) appState.squadMode = savedDraft.squadMode;
+          return `
         <div id="step2ApplicationFormWrapper" class="${appState.eligibilityUnlocked || allPassed ? '' : 'hidden'}" style="padding-bottom: 96px;">
-          <form onsubmit="submitApplication(event, '${escapeHtml(ev.id)}')" class="kuri-card border rounded-2xl p-4 space-y-4 fade-in">
+          <form id="applicantEventForm" oninput="scheduleApplicantDraftAutoSave('${escapeHtml(ev.id)}')" onchange="scheduleApplicantDraftAutoSave('${escapeHtml(ev.id)}')" onsubmit="submitApplication(event, '${escapeHtml(ev.id)}')" class="kuri-card border rounded-2xl p-4 space-y-4 fade-in">
             <div class="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 pb-3">
               <div class="flex items-center gap-2">
                 <i data-lucide="file-text" class="w-4 h-4 text-[#D20000]"></i>
@@ -1492,28 +1504,28 @@ function renderMiniAppEventDetailView(eventId) {
             <div class="grid grid-cols-1 gap-3">
               <div>
                 <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Full Name</label>
-                <input type="text" id="appFullName" required value="${escapeHtml(appState.profile.fullName)}" placeholder="e.g. Abebe Kebede" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-xs outline-none" />
+                <input type="text" id="appFullName" required value="${escapeHtml(draftVal('fullName', appState.profile.fullName))}" placeholder="e.g. Abebe Kebede" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-xs outline-none" />
               </div>
               <div class="grid grid-cols-2 gap-2.5">
                 <div>
                   <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Telegram Handle</label>
-                  <input type="text" id="appHandle" required value="${escapeHtml(appState.profile.handle)}" placeholder="e.g. @username" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-xs font-mono outline-none" />
+                  <input type="text" id="appHandle" required value="${escapeHtml(draftVal('handle', appState.profile.handle))}" placeholder="e.g. @username" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-xs font-mono outline-none" />
                 </div>
                 <div>
                   <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">Phone (+251)</label>
-                  <input type="tel" id="appPhone" required value="${escapeHtml(appState.profile.phone)}" placeholder="e.g. +251 9XX XXX XXX" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-xs font-mono outline-none" />
+                  <input type="tel" id="appPhone" required value="${escapeHtml(draftVal('phone', appState.profile.phone))}" placeholder="e.g. +251 9XX XXX XXX" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-xs font-mono outline-none" />
                 </div>
               </div>
               <div>
                 <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">University / Organization</label>
-                <input type="text" id="appOrg" required value="${escapeHtml(appState.profile.organization)}" placeholder="e.g. University, Company, or Independent" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-xs outline-none" />
+                <input type="text" id="appOrg" required value="${escapeHtml(draftVal('organization', appState.profile.organization))}" placeholder="e.g. University, Company, or Independent" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-xs outline-none" />
               </div>
               <div>
                 <label class="block text-[11px] font-semibold kuri-text-secondary mb-1.5">Primary Builder Role</label>
                 <div class="flex flex-wrap gap-1.5">
                   ${roles
                     .map((r) => {
-                      const isSel = appState.selectedRole === r;
+                      const isSel = activeRole === r;
                       return `<button type="button" onclick="selectAppRole('${r}')" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition ${isSel ? 'bg-[#D20000] text-white' : 'kuri-surface border kuri-text-secondary hover:opacity-85'}">${r}</button>`;
                     })
                     .join('')}
@@ -1521,9 +1533,9 @@ function renderMiniAppEventDetailView(eventId) {
               </div>
               <div>
                 <label class="block text-[11px] font-semibold kuri-text-secondary mb-1">GitHub or Portfolio URL</label>
-                <input type="url" id="appGithub" required value="${escapeHtml(appState.profile.github)}" placeholder="e.g. https://github.com/username" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-xs font-mono outline-none" />
+                <input type="url" id="appGithub" required value="${escapeHtml(draftVal('github', appState.profile.github))}" placeholder="e.g. https://github.com/username" class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-xs font-mono outline-none" />
               </div>
-              ${renderApplicationCustomFields(ev)}
+              ${renderApplicationCustomFields(ev, savedDraft?.answers)}
               ${
                 ev.type === 'run'
                   ? `
@@ -1532,18 +1544,18 @@ function renderMiniAppEventDetailView(eventId) {
                   <div class="grid grid-cols-3 gap-1.5">
                     ${['Solo', 'Create Squad', 'Join Squad']
                       .map(
-                        (mode) => `<button type="button" onclick="setSquadMode('${mode}')" class="py-2 px-2 rounded-lg text-[11px] font-semibold transition ${appState.squadMode === mode ? 'bg-zinc-900 text-white dark:bg-white dark:text-black' : 'kuri-card border kuri-text-secondary'}">${mode}</button>`
+                        (mode) => `<button type="button" onclick="setSquadMode('${mode}')" class="py-2 px-2 rounded-lg text-[11px] font-semibold transition ${activeSquadMode === mode ? 'bg-zinc-900 text-white dark:bg-white dark:text-black' : 'kuri-card border kuri-text-secondary'}">${mode}</button>`
                       )
                       .join('')}
                   </div>
                   ${
-                    appState.squadMode === 'Create Squad'
+                    activeSquadMode === 'Create Squad'
                       ? `<div class="flex items-center justify-between kuri-card border rounded-lg px-3 py-2"><span class="text-[11px] kuri-text-secondary">Your Invite Code:</span><span class="font-mono text-xs font-bold text-[#D20000] dark:text-[#E10600]">${escapeHtml(appState.generatedSquadCode)}</span></div>`
                       : ''
                   }
                   ${
-                    appState.squadMode === 'Join Squad'
-                      ? `<input type="text" id="squadCodeField" required placeholder="Enter Squad Code (e.g. KURI-409)" class="w-full kuri-input border focus:border-[#D20000] rounded-lg px-3 py-2 text-xs font-mono uppercase outline-none" />`
+                    activeSquadMode === 'Join Squad'
+                      ? `<input type="text" id="squadCodeField" required value="${escapeHtml(draftVal('squadCode', ''))}" placeholder="Enter Squad Code (e.g. KURI-409)" class="w-full kuri-input border focus:border-[#D20000] rounded-lg px-3 py-2 text-xs font-mono uppercase outline-none" />`
                       : ''
                   }
                 </div>
@@ -1553,9 +1565,9 @@ function renderMiniAppEventDetailView(eventId) {
               <div>
                 <div class="flex items-center justify-between mb-1">
                   <label class="text-[11px] font-semibold kuri-text-secondary">What do you want to build or learn?</label>
-                  <span id="pitchCounter" class="text-[10px] font-mono text-zinc-500">0/200</span>
+                  <span id="pitchCounter" class="text-[10px] font-mono text-zinc-500">${pitchVal.length}/200</span>
                 </div>
-                <textarea id="appPitch" maxlength="200" rows="2" oninput="updatePitchCounter()" placeholder="Share what you are building or hoping to learn..." class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2 text-xs outline-none resize-none"></textarea>
+                <textarea id="appPitch" maxlength="200" rows="2" oninput="updatePitchCounter()" placeholder="Share what you are building or hoping to learn..." class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2 text-xs outline-none resize-none">${escapeHtml(pitchVal)}</textarea>
               </div>
             </div>
 
@@ -1569,7 +1581,7 @@ function renderMiniAppEventDetailView(eventId) {
                     <p class="text-[11px] kuri-text-secondary mt-0.5">Optional — verifying your membership may increase your acceptance rate.</p>
                   </div>
                   <div class="flex gap-2 min-w-0">
-                    <input id="priorityCheckInput" type="text" maxlength="160" placeholder="Email, phone, or @handle" class="min-w-0 w-full flex-1 kuri-input border rounded-xl px-3 py-2 text-base sm:text-xs" />
+                    <input id="priorityCheckInput" type="text" maxlength="160" value="${escapeHtml(draftVal('priorityCheckInput', ''))}" placeholder="Email, phone, or @handle" class="min-w-0 w-full flex-1 kuri-input border rounded-xl px-3 py-2 text-base sm:text-xs" />
                     <button id="priorityCheckBtn" type="button" onclick="handleApplicantPriorityCheck('${escapeHtml(ev.id)}')" class="shrink-0 min-h-[40px] px-4 rounded-xl kuri-card border text-xs font-bold kuri-text-primary hover:opacity-85 transition">Check</button>
                   </div>
                   <p id="priorityCheckResult" class="hidden text-xs font-medium"></p>
@@ -1583,6 +1595,8 @@ function renderMiniAppEventDetailView(eventId) {
             </button>
           </form>
         </div>
+        `;
+        })()}
       `
       }
     </div>
@@ -2199,6 +2213,86 @@ function updatePitchCounter() {
   }
 }
 
+const APPLICANT_DRAFT_STORAGE_KEY = 'kuri_applicant_form_drafts_v1';
+let applicantDraftTimer = null;
+
+function getApplicantDraftMap() {
+  try {
+    const raw = localStorage.getItem(APPLICANT_DRAFT_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function getApplicantDraftKey(eventId) {
+  return `${appState.profile?.tgId || 'anon'}:${eventId}`;
+}
+
+function getSavedApplicantDraft(eventId) {
+  if (!eventId) return null;
+  return getApplicantDraftMap()[getApplicantDraftKey(eventId)] || null;
+}
+
+function clearSavedApplicantDraft(eventId) {
+  if (!eventId) return;
+  try {
+    const map = getApplicantDraftMap();
+    delete map[getApplicantDraftKey(eventId)];
+    localStorage.setItem(APPLICANT_DRAFT_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function saveApplicantDraft(eventId) {
+  const form = document.getElementById('applicantEventForm');
+  const ev = getEvents().find((item) => item.id === eventId);
+  if (!form || !ev) return;
+
+  const formData = new FormData(form);
+  const answers = {};
+  for (const question of Array.isArray(ev.customQuestions) ? ev.customQuestions : []) {
+    const name = `customAnswer_${question.id}`;
+    if (question.type === 'multi_select') {
+      answers[question.id] = formData.getAll(name);
+    } else {
+      answers[question.id] = String(formData.get(name) || '');
+    }
+  }
+
+  const payload = {
+    fullName: document.getElementById('appFullName')?.value || '',
+    handle: document.getElementById('appHandle')?.value || '',
+    phone: document.getElementById('appPhone')?.value || '',
+    organization: document.getElementById('appOrg')?.value || '',
+    github: document.getElementById('appGithub')?.value || '',
+    pitch: document.getElementById('appPitch')?.value || '',
+    squadCode: document.getElementById('squadCodeField')?.value || '',
+    priorityCheckInput: document.getElementById('priorityCheckInput')?.value || '',
+    selectedRole: appState.selectedRole,
+    squadMode: appState.squadMode,
+    answers,
+    updatedAt: new Date().toISOString(),
+  };
+
+  try {
+    const map = getApplicantDraftMap();
+    map[getApplicantDraftKey(eventId)] = payload;
+    localStorage.setItem(APPLICANT_DRAFT_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function scheduleApplicantDraftAutoSave(eventId) {
+  const targetEventId = eventId || appState.activeEventId;
+  if (!targetEventId) return;
+  clearTimeout(applicantDraftTimer);
+  applicantDraftTimer = setTimeout(() => saveApplicantDraft(targetEventId), 250);
+}
+
 async function handleApplicantPriorityCheck(eventId) {
   const input = document.getElementById('priorityCheckInput');
   const resultEl = document.getElementById('priorityCheckResult');
@@ -2379,6 +2473,7 @@ async function submitApplication(e, eventId) {
   try {
     await saveUserProfile(appState.profile.tgId, appState.profile);
     const savedApplication = await saveApplication(newPass);
+    clearSavedApplicantDraft(eventId);
     appState.passes = getUserPasses(appState.profile.tgId);
     syncMiniAppHeader();
     updatePassBadge();
@@ -6101,6 +6196,7 @@ Object.assign(window, {
   selectAppRole,
   setSquadMode,
   updatePitchCounter,
+  scheduleApplicantDraftAutoSave,
   handleApplicantPriorityCheck,
   submitApplication,
   copyPassCode,

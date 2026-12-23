@@ -2841,11 +2841,17 @@ function getEventPriorityStats(event, allApps) {
 }
 
 function renderPriorityQuotaMeterCard(event, stats) {
-  const priorityPct = stats.reservedSeats
+  const priorityApprovedPct = stats.reservedSeats
     ? Math.min(100, Math.round((stats.approvedPriority / stats.reservedSeats) * 100))
     : 0;
-  const generalPct = stats.generalSeats
+  const priorityAppliedPct = stats.reservedSeats
+    ? Math.min(100, Math.round((stats.totalPriority / stats.reservedSeats) * 100))
+    : 0;
+  const generalApprovedPct = stats.generalSeats
     ? Math.min(100, Math.round((stats.approvedGeneral / stats.generalSeats) * 100))
+    : 0;
+  const generalAppliedPct = stats.generalSeats
+    ? Math.min(100, Math.round((stats.totalGeneral / stats.generalSeats) * 100))
     : 0;
   return `
     <div class="kuri-card border rounded-2xl p-4 space-y-3">
@@ -2858,7 +2864,7 @@ function renderPriorityQuotaMeterCard(event, stats) {
             </span>
           </div>
           <p class="text-[11px] kuri-text-secondary mt-0.5">
-            ${stats.memberCount} member identifiers loaded · ${stats.totalPriority} matched applicants (${stats.pendingPriority} pending)
+            ${stats.memberCount} member identifiers loaded · ${stats.totalPriority} matched (${stats.pendingPriority} pending) · ${stats.totalGeneral} general (${stats.pendingGeneral} pending)
           </p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
@@ -2877,20 +2883,24 @@ function renderPriorityQuotaMeterCard(event, stats) {
           <div class="kuri-surface border rounded-xl p-3 space-y-1.5">
             <div class="flex items-center justify-between text-xs">
               <span class="font-bold kuri-text-primary">${escapeHtml(stats.label)} Reserved</span>
-              <span class="font-mono font-bold text-[#D20000] dark:text-[#E10600]">${stats.approvedPriority} / ${stats.reservedSeats}</span>
+              <span class="font-mono font-bold text-[#D20000] dark:text-[#E10600]">${stats.approvedPriority} / ${stats.reservedSeats} approved</span>
             </div>
-            <div class="w-full h-1.5 rounded-full bg-zinc-200 dark:bg-zinc-800 overflow-hidden">
-              <div class="h-full bg-[#D20000] rounded-full transition-all" style="width:${priorityPct}%"></div>
+            <div class="relative w-full h-1.5 rounded-full bg-zinc-200 dark:bg-zinc-800 overflow-hidden">
+              <div class="absolute inset-y-0 left-0 bg-[#D20000]/25 rounded-full transition-all" style="width:${priorityAppliedPct}%"></div>
+              <div class="relative h-full bg-[#D20000] rounded-full transition-all" style="width:${priorityApprovedPct}%"></div>
             </div>
+            <div class="text-[10px] font-mono kuri-text-secondary">${stats.totalPriority} applied · ${stats.pendingPriority} pending</div>
           </div>
           <div class="kuri-surface border rounded-xl p-3 space-y-1.5">
             <div class="flex items-center justify-between text-xs">
               <span class="font-bold kuri-text-primary">General Pool</span>
-              <span class="font-mono font-bold kuri-text-primary">${stats.approvedGeneral} / ${stats.generalSeats}</span>
+              <span class="font-mono font-bold kuri-text-primary">${stats.approvedGeneral} / ${stats.generalSeats} approved</span>
             </div>
-            <div class="w-full h-1.5 rounded-full bg-zinc-200 dark:bg-zinc-800 overflow-hidden">
-              <div class="h-full bg-zinc-600 dark:bg-zinc-400 rounded-full transition-all" style="width:${generalPct}%"></div>
+            <div class="relative w-full h-1.5 rounded-full bg-zinc-200 dark:bg-zinc-800 overflow-hidden">
+              <div class="absolute inset-y-0 left-0 bg-zinc-400/40 dark:bg-zinc-500/40 rounded-full transition-all" style="width:${generalAppliedPct}%"></div>
+              <div class="relative h-full bg-zinc-700 dark:bg-zinc-300 rounded-full transition-all" style="width:${generalApprovedPct}%"></div>
             </div>
+            <div class="text-[10px] font-mono kuri-text-secondary">${stats.totalGeneral} applied · ${stats.pendingGeneral} pending</div>
           </div>
         </div>
       ` : `

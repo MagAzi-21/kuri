@@ -204,6 +204,35 @@ def _normalize_priority_phone(raw_value):
     return digits
 
 
+def _lookup_priority_match(event_id, candidates, project_url, api_key):
+    if not candidates:
+        return None
+    try:
+        rows = _supabase_request(
+            "GET",
+            "event_priority_members",
+            api_key,
+            project_url,
+            params={
+                "select": "identifier_type,identifier_normalized",
+                "event_id": f"eq.{event_id}",
+            },
+        )
+    except requests.RequestException as exc:
+        logger.warning("Priority member lookup failed (%s).", type(exc).__name__)
+        return None
+
+    member_set = {
+        (str(row.get("identifier_type") or "").lower(), str(row.get("identifier_normalized") or "").lower())
+        for row in (rows or [])
+        if isinstance(row, dict)
+    }
+    for id_type, id_norm in candidates:
+        if (id_type, id_norm) in member_set:
+            return id_type
+    return None
+
+
 def _match_priority_member(event_id, priority_config, cleaned_applicant, custom_answers, project_url, api_key):
     if not isinstance(priority_config, dict) or not priority_config.get("enabled"):
         return False, None, None
@@ -237,22 +266,9 @@ def _match_priority_member(event_id, priority_config, cleaned_applicant, custom_
         if custom_val:
             candidates.append(("custom", custom_val))
 
-    for id_type, id_norm in candidates:
-        rows = _supabase_request(
-            "GET",
-            "event_priority_members",
-            api_key,
-            project_url,
-            params={
-                "select": "id",
-                "event_id": f"eq.{event_id}",
-                "identifier_type": f"eq.{id_type}",
-                "identifier_normalized": f"eq.{id_norm}",
-                "limit": "1",
-            },
-        )
-        if rows:
-            return True, label, id_type
+    matched_type = _lookup_priority_match(event_id, candidates, project_url, api_key)
+    if matched_type:
+        return True, label, matched_type
 
     return False, None, None
 
@@ -341,24 +357,8 @@ def _handle_action(action, body, telegram_user, project_url, api_key, bot_token)
                 candidates.append(("handle", handle_norm))
             candidates.append(("custom", identifier.lower()))
 
-        for id_type, id_norm in candidates:
-            rows = _supabase_request(
-                "GET",
-                "event_priority_members",
-                api_key,
-                project_url,
-                params={
-                    "select": "id",
-                    "event_id": f"eq.{event_id}",
-                    "identifier_type": f"eq.{id_type}",
-                    "identifier_normalized": f"eq.{id_norm}",
-                    "limit": "1",
-                },
-            )
-            if rows:
-                return {"matched": True, "label": label}
-
-        return {"matched": False, "label": label}
+        matched_type = _lookup_priority_match(event_id, candidates, project_url, api_key)
+        return {"matched": bool(matched_type), "label": label}
 
     if action == "application.create":
         event_id = body.get("eventId")

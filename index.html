@@ -266,27 +266,25 @@
       </div>
     </section>
 
-    <!-- Live Events Section -->
-    <section id="events" class="max-w-6xl mx-auto px-4 sm:px-6 py-14 sm:py-20 space-y-8">
+    <!-- Past & Hosted Events Section (Social Proof) -->
+    <section id="past-events" class="hidden max-w-6xl mx-auto px-4 sm:px-6 py-14 sm:py-20 space-y-8">
       <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <div id="landingEventsEyebrow"
-            class="text-[10px] font-mono uppercase tracking-wider text-[#D20000] dark:text-[#E10600] mb-1">Live
-            Cohorts &amp; Gatherings</div>
-          <h2 id="landingEventsHeading"
-            class="text-2xl sm:text-3xl font-medium tracking-[-0.03em] leading-[1.12] kuri-text-primary">Open Calls
-            for Applications
+          <div class="text-[10px] font-mono uppercase tracking-wider text-[#D20000] dark:text-[#E10600] mb-1">Community
+            Track Record</div>
+          <h2 class="text-2xl sm:text-3xl font-medium tracking-[-0.03em] leading-[1.12] kuri-text-primary">Past &amp;
+            Hosted Events
           </h2>
         </div>
-        <a href="#capabilities"
+        <a href="#events"
           class="inline-flex items-center gap-1.5 text-xs font-semibold kuri-text-secondary hover:text-[#D20000] transition">
-          <span>Platform Capabilities</span>
+          <span>Open Events</span>
           <i data-lucide="arrow-down" class="w-3.5 h-3.5"></i>
         </a>
       </div>
 
       <!-- Dynamically Rendered by JS -->
-      <div id="landingEventsRoot" role="region" aria-label="Published opportunities" class="space-y-6"></div>
+      <div id="landingPastEventsRoot" role="region" aria-label="Past and hosted events" class="space-y-6"></div>
     </section>
 
     <!-- About Section -->
@@ -907,6 +905,31 @@
       </div>
     </section>
     <div id="galleryLightboxRoot"></div>
+
+    <!-- Open Events Section (After Kuri Field Proof) -->
+    <section id="events" class="border-t border-zinc-200 dark:border-zinc-900">
+      <div class="max-w-6xl mx-auto px-4 sm:px-6 py-14 sm:py-20 space-y-8">
+        <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div>
+            <div id="landingEventsEyebrow"
+              class="text-[10px] font-mono uppercase tracking-wider text-[#D20000] dark:text-[#E10600] mb-1">Live
+              Cohorts &amp; Gatherings</div>
+            <h2 id="landingEventsHeading"
+              class="text-2xl sm:text-3xl font-medium tracking-[-0.03em] leading-[1.12] kuri-text-primary">Open Calls
+              for Applications
+            </h2>
+          </div>
+          <a href="#past-events"
+            class="inline-flex items-center gap-1.5 text-xs font-semibold kuri-text-secondary hover:text-[#D20000] transition">
+            <span>Past Events</span>
+            <i data-lucide="arrow-up" class="w-3.5 h-3.5"></i>
+          </a>
+        </div>
+
+        <!-- Dynamically Rendered by JS -->
+        <div id="landingEventsRoot" role="region" aria-label="Open opportunities" class="space-y-6"></div>
+      </div>
+    </section>
 
     <!-- Founder & CEO Insight + Flagship Programs -->
     <section id="founder" class="border-t border-zinc-200 dark:border-zinc-900 kuri-surface">

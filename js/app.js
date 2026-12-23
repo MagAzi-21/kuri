@@ -750,12 +750,57 @@ function closeGalleryLightbox() {
   if (root) root.innerHTML = '';
 }
 
+function getPastEvents() {
+  return getDisplayEvents().filter((event) => !getEventRegistrationState(event).isOpen);
+}
+
+function renderLandingPastEvents(pastEvents) {
+  const section = document.getElementById('past-events');
+  const root = document.getElementById('landingPastEventsRoot');
+  if (!section || !root) return;
+
+  if (!pastEvents.length) {
+    section.classList.add('hidden');
+    root.innerHTML = '';
+    return;
+  }
+
+  section.classList.remove('hidden');
+  root.innerHTML = `
+    <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 min-w-0">
+      ${pastEvents
+        .map((ev) => {
+          const regState = getEventRegistrationState(ev);
+          const modules = getEventEnabledModules(ev);
+          return `
+            <div class="glass-card rounded-2xl p-5 flex min-w-0 w-full flex-col justify-between space-y-4 overflow-hidden opacity-90">
+              <div class="space-y-3 min-w-0">
+                <div class="flex min-w-0 flex-wrap items-start justify-between gap-2">
+                  ${modules.badge && getEventBadgeText(ev) ? `<span class="max-w-full shrink-0 px-2.5 py-0.5 rounded-md text-[10px] font-mono font-bold uppercase tracking-wider bg-[#D20000]/10 dark:bg-[#C80000]/20 text-[#D20000] dark:text-[#E10600] border border-[#D20000]/30">${escapeHtml(getEventBadgeText(ev))}</span>` : ''}
+                  <span class="px-2 py-0.5 rounded-md kuri-surface border text-[9px] font-mono font-bold uppercase tracking-wider kuri-text-secondary">${escapeHtml(regState.statusLabel)}</span>
+                  ${modules.category && ev.category ? `<span class="px-2 py-0.5 rounded-md kuri-surface border text-[9px] font-mono font-bold uppercase tracking-wider kuri-text-secondary">${escapeHtml(ev.category)}</span>` : ''}
+                </div>
+                <h3 class="min-w-0 break-words text-base font-extrabold tracking-tight kuri-text-primary leading-snug">${escapeHtml(ev.title)}</h3>
+                ${modules.poster && (ev.posterUrl || ev.bannerUrl) ? `<img src="${escapeHtml(ev.posterUrl || ev.bannerUrl)}" alt="${escapeHtml(ev.title)} poster" loading="lazy" class="w-full h-auto rounded-xl object-contain border border-zinc-200 dark:border-zinc-800" />` : ''}
+                ${renderEventMetadata(ev, 'text-xs kuri-text-secondary', { includeDeadline: false })}
+              </div>
+            </div>
+          `;
+        })
+        .join('')}
+    </div>
+  `;
+}
+
 function renderLandingEvents() {
   const root = document.getElementById('landingEventsRoot');
   renderLandingGallery();
-  if (!root) return;
 
   const openEvents = getOpenEvents();
+  const pastEvents = getPastEvents();
+  renderLandingPastEvents(pastEvents);
+  if (!root) return;
+
   const totalPasses = getApplications().length;
 
   const statEventsEl = document.getElementById('heroStatEvents');
@@ -775,29 +820,14 @@ function renderLandingEvents() {
           : 'Follow @KuriCreatives for the next cohort announcement';
   }
 
-  const eyebrowEl = document.getElementById('landingEventsEyebrow');
-  const headingEl = document.getElementById('landingEventsHeading');
-  if (eyebrowEl && headingEl) {
-    if (openEvents.length > 0) {
-      eyebrowEl.textContent = 'Live Cohorts & Gatherings';
-      headingEl.textContent = 'Open Calls for Applications';
-    } else if (displayEvents.length > 0) {
-      eyebrowEl.textContent = 'Community Track Record';
-      headingEl.textContent = 'Past & Hosted Events';
-    } else {
-      eyebrowEl.textContent = 'Live Cohorts & Gatherings';
-      headingEl.textContent = 'Open Calls for Applications';
-    }
-  }
-
-  if (displayEvents.length === 0) {
+  if (openEvents.length === 0) {
     root.innerHTML = `
       <div class="kuri-card border rounded-3xl p-8 sm:p-12 text-center space-y-5">
         <div class="w-12 h-12 rounded-2xl kuri-surface border flex items-center justify-center mx-auto text-[#D20000] dark:text-[#E10600]">
           <i data-lucide="calendar-clock" class="w-6 h-6"></i>
         </div>
         <div class="max-w-md mx-auto space-y-2">
-          <h3 class="text-lg font-extrabold tracking-tight kuri-text-primary">No Active Calls for Applications Right Now</h3>
+          <h3 class="text-lg font-extrabold tracking-tight kuri-text-primary">No Open Events Posted Yet</h3>
           <p class="text-xs sm:text-sm kuri-text-secondary leading-relaxed">
             Follow <span class="kuri-text-primary font-semibold">@KuriCreatives</span> on Telegram for upcoming announcements.
           </p>
@@ -885,7 +915,7 @@ function renderLandingEvents() {
     ${spotlightHtml}
 
     <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 min-w-0">
-      ${displayEvents
+      ${openEvents
         .map((ev) => {
           const count = getEventApplicantCount(ev.id);
           const regState = getEventRegistrationState(ev);

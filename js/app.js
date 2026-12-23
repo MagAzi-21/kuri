@@ -2346,6 +2346,7 @@ const adminState = {
   authSuccessMsg: null,
   activeTab: 'events',
   editingEventId: null,
+  restoredDraftKey: null,
   eventPosterFile: null,
   eventPosterPreviewUrl: null,
   customCommunities: [],
@@ -2909,6 +2910,7 @@ async function handlePriorityFileUpload(e) {
       parseSheetIntoPriorityStudio(ps.parsedSheetNames[0]);
     }
     refreshPriorityQuotaPanel();
+    scheduleStudioDraftAutoSave();
     showToast(`Loaded ${ps.parsedRows.length} rows (${ps.pendingEntries.length} identifiers).`, 'adminToast', 'adminToastText');
   } catch (err) {
     showToast(err.message || 'Could not read that spreadsheet.', 'adminToast', 'adminToastText');
@@ -3051,7 +3053,7 @@ function renderCustomEligibilityList() {
   `).join('');
 }
 
-function renderOrganizerStudioEditor(editingEvent, campaignType, selectedPresetCommunityIds, posterPreviewUrl) {
+function renderOrganizerStudioEditor(editingEvent, campaignType, selectedPresetCommunityIds, posterPreviewUrl, draftMeta = null) {
   const modules = getStudioModules(editingEvent);
   const legacyHasDeadline = Boolean(editingEvent?.applicationDeadline);
   const scheduleMode = editingEvent?.scheduleMode
@@ -3063,16 +3065,29 @@ function renderOrganizerStudioEditor(editingEvent, campaignType, selectedPresetC
   const hasDeadline = legacyHasDeadline || scheduleMode === 'application_deadline' || scheduleMode === 'both';
   const postCampaignType = getCampaignTypeFromBadge(badgeText);
   return `
-    <form id="organizerStudioForm" onsubmit="handlePublishEvent(event)" class="lg:col-span-7 min-w-0 w-full kuri-surface border rounded-2xl p-4 sm:p-6 space-y-5">
-      <div class="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 pb-3.5">
+    <form id="organizerStudioForm" oninput="scheduleStudioDraftAutoSave()" onchange="scheduleStudioDraftAutoSave()" onsubmit="handlePublishEvent(event)" class="lg:col-span-7 min-w-0 w-full kuri-surface border rounded-2xl p-4 sm:p-6 space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 dark:border-zinc-800 pb-3.5">
         <div>
           <div class="flex items-center gap-2">
-            <i data-lucide="${editingEvent ? 'pencil' : 'blocks'}" class="w-4 h-4 text-[#D20000]"></i>
+            <i data-lucide="${editingEvent?.id ? 'pencil' : 'blocks'}" class="w-4 h-4 text-[#D20000]"></i>
             <h2 class="text-sm font-extrabold uppercase tracking-wider kuri-text-primary">Organizer Studio</h2>
           </div>
-          <p class="text-[11px] kuri-text-secondary mt-1">${editingEvent ? 'Edit the blocks shown to applicants.' : 'Build a post from only the blocks you need.'}</p>
+          <p class="text-[11px] kuri-text-secondary mt-1">${editingEvent?.id ? 'Edit the blocks shown to applicants.' : 'Build a post from only the blocks you need. Auto-saves locally.'}</p>
         </div>
-        <button type="button" onclick="previewOrganizerPost()" class="min-h-[40px] px-3 rounded-xl kuri-card border text-xs font-bold kuri-text-primary">Preview post</button>
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="saveOrganizerStudioDraft(false)" class="min-h-[40px] px-3 rounded-xl kuri-card border text-xs font-bold kuri-text-primary inline-flex items-center gap-1.5 hover:opacity-85 transition">
+            <i data-lucide="bookmark" class="w-3.5 h-3.5 text-[#D20000]"></i>
+            <span>Save Draft</span>
+          </button>
+          <button type="button" onclick="previewOrganizerPost()" class="min-h-[40px] px-3 rounded-xl kuri-card border text-xs font-bold kuri-text-primary">Preview post</button>
+        </div>
+      </div>
+
+      <div id="studioDraftBanner" class="${draftMeta?.savedAt ? '' : 'hidden'} rounded-xl kuri-card border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+        <span id="studioDraftStatus" class="font-mono kuri-text-secondary">
+          ${draftMeta?.savedAt ? `Draft saved (${escapeHtml(new Date(draftMeta.savedAt).toLocaleTimeString())})` : ''}
+        </span>
+        <button type="button" onclick="discardOrganizerStudioDraft()" class="text-[#D20000] hover:underline font-bold">Discard Draft</button>
       </div>
 
       <section class="kuri-card border rounded-2xl p-4 space-y-4">
@@ -3267,13 +3282,21 @@ function renderOrganizerStudioEditor(editingEvent, campaignType, selectedPresetC
 
 function renderAdminEventsTab(visibleEvents, isSuperAdmin) {
   const organizers = getOrganizers();
-  const editingEvent = adminState.editingEventId
+  const baseEditingEvent = adminState.editingEventId
     ? getEvents().find((event) => event.id === adminState.editingEventId)
     : null;
+  const draftKey = adminState.editingEventId || 'new';
+  const savedDraft = getSavedStudioDraft(draftKey);
+  if (savedDraft && adminState.restoredDraftKey !== draftKey) {
+    restoreStudioDraftIntoState(savedDraft, draftKey);
+  }
+  const editingEvent = savedDraft?.draft
+    ? { ...(baseEditingEvent || {}), ...savedDraft.draft, id: baseEditingEvent?.id || null }
+    : baseEditingEvent;
   const editingEligibility = editingEvent ? getEventEligibilityRequirements(editingEvent).channels : [];
   const campaignType = editingEvent?.campaignType || 'event';
   const selectedPresetCommunityIds = new Set(
-    editingEligibility.map((channel) => channel.id)
+    savedDraft?.presetCommunityIds || editingEligibility.map((channel) => channel.id)
   );
   const posterPreviewUrl = adminState.eventPosterPreviewUrl || editingEvent?.posterUrl || '';
   const events =
@@ -3283,7 +3306,7 @@ function renderAdminEventsTab(visibleEvents, isSuperAdmin) {
 
   return `
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
-      ${renderOrganizerStudioEditor(editingEvent, campaignType, selectedPresetCommunityIds, posterPreviewUrl)}
+      ${renderOrganizerStudioEditor(editingEvent, campaignType, selectedPresetCommunityIds, posterPreviewUrl, savedDraft)}
 
       <div class="lg:col-span-5 min-w-0 w-full space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -4823,9 +4846,135 @@ function releaseEventPosterPreview() {
   adminState.eventPosterFile = null;
 }
 
+const STUDIO_DRAFT_STORAGE_KEY = 'kuri_organizer_studio_drafts_v1';
+let studioDraftTimer = null;
+
+function getStudioDraftMap() {
+  try {
+    const raw = localStorage.getItem(STUDIO_DRAFT_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function getSavedStudioDraft(draftKey) {
+  return getStudioDraftMap()[draftKey] || null;
+}
+
+function clearSavedStudioDraft(draftKey) {
+  try {
+    const map = getStudioDraftMap();
+    delete map[draftKey];
+    localStorage.setItem(STUDIO_DRAFT_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function restoreStudioDraftIntoState(savedDraft, draftKey) {
+  adminState.restoredDraftKey = draftKey;
+  if (Array.isArray(savedDraft.customCommunities)) {
+    adminState.customCommunities = savedDraft.customCommunities.map((c) => ({ ...c }));
+  }
+  if (Array.isArray(savedDraft.customQuestions)) {
+    adminState.customQuestions = [...savedDraft.customQuestions];
+  }
+  if (Array.isArray(savedDraft.customFormQuestions)) {
+    adminState.customFormQuestions = savedDraft.customFormQuestions.map((q) => ({ ...q }));
+  }
+  if (Array.isArray(savedDraft.customSections)) {
+    adminState.customSections = savedDraft.customSections.map((s) => ({ ...s }));
+  }
+  if (savedDraft.priorityStudio && typeof savedDraft.priorityStudio === 'object') {
+    adminState.priorityStudio = {
+      ...adminState.priorityStudio,
+      ...savedDraft.priorityStudio,
+      parsedWorkbook: null,
+    };
+  }
+}
+
+function saveOrganizerStudioDraft(silent = false) {
+  const form = document.getElementById('organizerStudioForm');
+  if (!form) return;
+  const draftKey = adminState.editingEventId || 'new';
+  const editingEvent = adminState.editingEventId
+    ? getEvents().find((item) => item.id === adminState.editingEventId)
+    : null;
+  const draft = buildOrganizerEventDraft(editingEvent);
+  const presetCommunityIds = Array.from(document.querySelectorAll('input[name="presetCommunity"]:checked'))
+    .map((cb) => cb.value);
+  const ps = adminState.priorityStudio;
+  const savedAt = new Date().toISOString();
+  const payload = {
+    savedAt,
+    draft,
+    presetCommunityIds,
+    customCommunities: adminState.customCommunities,
+    customQuestions: adminState.customQuestions,
+    customFormQuestions: adminState.customFormQuestions,
+    customSections: adminState.customSections,
+    priorityStudio: {
+      label: ps.label,
+      percent: ps.percent,
+      overflowMode: ps.overflowMode,
+      released: ps.released,
+      emailQuestionId: ps.emailQuestionId,
+      customQuestionId: ps.customQuestionId,
+      appendMode: ps.appendMode,
+      pasteText: ps.pasteText,
+      uploadedFileName: ps.uploadedFileName,
+      pendingEntries: ps.pendingEntries,
+      parsedHeaders: ps.parsedHeaders,
+      parsedRows: (ps.parsedRows || []).slice(0, 500),
+      colEmail: ps.colEmail,
+      colPhone: ps.colPhone,
+      colHandle: ps.colHandle,
+      colCustom: ps.colCustom,
+      colName: ps.colName,
+      colFilter: ps.colFilter,
+    },
+  };
+  try {
+    const map = getStudioDraftMap();
+    map[draftKey] = payload;
+    localStorage.setItem(STUDIO_DRAFT_STORAGE_KEY, JSON.stringify(map));
+    adminState.restoredDraftKey = draftKey;
+    const banner = document.getElementById('studioDraftBanner');
+    const statusEl = document.getElementById('studioDraftStatus');
+    banner?.classList.remove('hidden');
+    if (statusEl) {
+      statusEl.textContent = `Draft saved (${new Date(savedAt).toLocaleTimeString()})`;
+    }
+    if (!silent) {
+      showToast('Draft saved locally.', 'adminToast', 'adminToastText');
+    }
+  } catch (err) {
+    if (!silent) {
+      showToast(err.message || 'Could not save draft locally.', 'adminToast', 'adminToastText');
+    }
+  }
+}
+
+function scheduleStudioDraftAutoSave() {
+  clearTimeout(studioDraftTimer);
+  studioDraftTimer = setTimeout(() => saveOrganizerStudioDraft(true), 350);
+}
+
+function discardOrganizerStudioDraft() {
+  const draftKey = adminState.editingEventId || 'new';
+  clearSavedStudioDraft(draftKey);
+  resetEventEditor();
+  showToast('Draft discarded.', 'adminToast', 'adminToastText');
+  renderAdminApp();
+}
+
 function resetEventEditor() {
   releaseEventPosterPreview();
   adminState.editingEventId = null;
+  adminState.restoredDraftKey = null;
   adminState.customCommunities = [];
   adminState.customQuestions = [...DEFAULT_CUSTOM_QUESTIONS];
   adminState.customFormQuestions = [];
@@ -5282,6 +5431,7 @@ async function handlePublishEvent(e) {
   }
 
   const action = editingEvent ? 'Updated' : 'Published';
+  clearSavedStudioDraft(editingEvent?.id || 'new');
   resetEventEditor();
   hapticNotification('success');
   renderAdminApp();
@@ -5861,6 +6011,9 @@ Object.assign(window, {
   removeCustomInfoBlock,
   previewOrganizerPost,
   closeOrganizerPreview,
+  saveOrganizerStudioDraft,
+  scheduleStudioDraftAutoSave,
+  discardOrganizerStudioDraft,
   addCustomCommunity,
   removeCustomCommunity,
   addCustomQuestion,

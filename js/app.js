@@ -1577,8 +1577,8 @@ function renderMiniAppEventDetailView(eventId) {
               return `
                 <div id="priorityCheckCard" class="kuri-surface border rounded-xl p-3.5 space-y-2.5">
                   <div>
-                    <div class="text-xs font-bold kuri-text-primary">Verify you are a member of ${memberLabel} <span class="font-normal kuri-text-secondary">(optional)</span></div>
-                    <p class="text-[11px] kuri-text-secondary mt-0.5">Optional — verifying your membership may increase your acceptance rate.</p>
+                    <div class="text-xs font-bold kuri-text-primary">Verify you are a member of ${memberLabel} <span class="text-[#D20000]">*</span></div>
+                    <p class="text-[11px] kuri-text-secondary mt-0.5">Verifying your membership may increase your acceptance rate.</p>
                   </div>
                   <div class="flex gap-2 min-w-0">
                     <input id="priorityCheckInput" type="text" maxlength="160" value="${escapeHtml(draftVal('priorityCheckInput', ''))}" placeholder="Email, phone, or @handle" class="min-w-0 w-full flex-1 kuri-input border rounded-xl px-3 py-2 text-base sm:text-xs" />
@@ -2271,6 +2271,7 @@ function saveApplicantDraft(eventId) {
     pitch: document.getElementById('appPitch')?.value || '',
     squadCode: document.getElementById('squadCodeField')?.value || '',
     priorityCheckInput: document.getElementById('priorityCheckInput')?.value || '',
+    priorityChecked: Boolean(appState.priorityCheckedEvents?.has(eventId)),
     selectedRole: appState.selectedRole,
     squadMode: appState.squadMode,
     answers,
@@ -2315,6 +2316,9 @@ async function handleApplicantPriorityCheck(eventId) {
   }
   try {
     const res = await checkEventPriorityMembership(eventId, identifier);
+    if (!appState.priorityCheckedEvents) appState.priorityCheckedEvents = new Set();
+    appState.priorityCheckedEvents.add(eventId);
+    scheduleApplicantDraftAutoSave(eventId);
     const rawLabel = (res?.label || '').trim();
     const label = !rawLabel || rawLabel.toLowerCase() === 'priority member' ? 'membership' : `${rawLabel} membership`;
     if (resultEl) {
@@ -2362,6 +2366,19 @@ async function submitApplication(e, eventId) {
   const regState = getEventRegistrationState(ev);
   if (!regState.isOpen) {
     showToast(regState.reason || 'Registration for this event has closed.');
+    return;
+  }
+
+  const hasPriorityCheck = Boolean(ev.priorityConfig?.enabled || ev.priority_config?.enabled);
+  const alreadyChecked = Boolean(
+    appState.priorityCheckedEvents?.has(eventId)
+    || getSavedApplicantDraft(eventId)?.priorityChecked
+  );
+  if (hasPriorityCheck && !alreadyChecked) {
+    const card = document.getElementById('priorityCheckCard');
+    card?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    document.getElementById('priorityCheckInput')?.focus();
+    showToast('Please click Check to verify your membership before submitting.');
     return;
   }
 

@@ -3256,15 +3256,15 @@ function renderOrganizerStudioEditor(editingEvent, campaignType, selectedPresetC
           <textarea id="evOverview" rows="3" maxlength="4000" placeholder="A short introduction, if needed" class="w-full kuri-input border rounded-xl px-3 py-2.5 text-base sm:text-xs resize-y">${escapeHtml(editingEvent?.overview || '')}</textarea>
         </div>
         <div class="space-y-3">
-          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
             <div><h4 class="text-xs font-bold kuri-text-primary">Custom Application Questions</h4><p class="text-[11px] kuri-text-secondary mt-1">Build the applicant form from scratch or start with a preset.</p></div>
-            <button type="button" onclick="addFormQuestion()" class="min-h-[40px] px-3 rounded-xl bg-[#D20000] text-white text-xs font-bold">+ Add question</button>
           </div>
           <div class="flex flex-wrap gap-2">
             <button type="button" onclick="applyFormPreset('core_team')" class="px-3 py-2 rounded-xl kuri-surface border text-[11px] font-semibold">Core Team preset</button>
             <button type="button" onclick="applyFormPreset('hackathon')" class="px-3 py-2 rounded-xl kuri-surface border text-[11px] font-semibold">Hackathon preset</button>
           </div>
           <div id="customFormQuestions" class="space-y-3">${renderCustomFormQuestions()}</div>
+          <button type="button" onclick="addFormQuestion()" class="w-full sm:w-auto min-h-[44px] px-4 rounded-xl bg-[#D20000] hover:bg-[#B91C1C] dark:hover:bg-[#E10600] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition">+ Add question</button>
         </div>
       </section>
 

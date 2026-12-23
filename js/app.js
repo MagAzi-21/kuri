@@ -470,8 +470,9 @@ function getEventRegistrationState(event) {
   const now = Date.now();
   const scheduleActive = Boolean(modules.schedule) && event.scheduleMode !== 'custom_text';
   const deadlineMs = scheduleActive && event.applicationDeadline ? new Date(event.applicationDeadline).getTime() : NaN;
-  const deadlinePassed = Number.isFinite(deadlineMs) && deadlineMs <= now;
-  const rawEventDate = scheduleActive && event.scheduleMode !== 'application_deadline'
+  const hasDeadline = Number.isFinite(deadlineMs);
+  const deadlinePassed = hasDeadline && deadlineMs <= now;
+  const rawEventDate = scheduleActive && !hasDeadline && event.scheduleMode !== 'application_deadline'
     ? (event.eventDate || event.dateISO)
     : null;
   const eventMs = rawEventDate ? new Date(rawEventDate).getTime() : NaN;
@@ -914,11 +915,13 @@ function renderLandingEvents() {
     </div>
   ` : '';
 
+  const gridOpenEvents = nearest ? openEvents.slice(1) : openEvents;
   root.innerHTML = `
     ${spotlightHtml}
 
+    ${gridOpenEvents.length ? `
     <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 min-w-0">
-      ${openEvents
+      ${gridOpenEvents
         .map((ev) => {
           const count = getEventApplicantCount(ev.id);
           const regState = getEventRegistrationState(ev);
@@ -961,6 +964,7 @@ function renderLandingEvents() {
         })
         .join('')}
     </div>
+    ` : ''}
   `;
 
   if (window.lucide) window.lucide.createIcons();

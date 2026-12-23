@@ -422,7 +422,7 @@ def _handle_action(action, body, telegram_user, project_url, api_key, bot_token)
             event_payload = {}
         schedule_mode = event_payload.get("scheduleMode")
         raw_event_date = event.get("event_date") or event_payload.get("eventDate") or event_payload.get("dateISO")
-        if schedule_mode != "custom_text" and raw_event_date:
+        if not deadline and schedule_mode != "custom_text" and raw_event_date:
             try:
                 event_at = datetime.fromisoformat(str(raw_event_date).replace("Z", "+00:00"))
             except (AttributeError, ValueError):

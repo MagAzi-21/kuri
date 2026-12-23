@@ -4727,19 +4727,21 @@ function renderCustomFormQuestions() {
         </label>
       </div>
       ${['select', 'multi_select'].includes(question.type) ? `
-        <label class="block text-[11px] font-semibold kuri-text-secondary">
-          Options <span class="font-normal">(custom pills)</span>
-          <div class="mt-2 flex flex-wrap gap-1.5">${(question.options || []).map((option, optionIndex) => `
+        <div class="space-y-2 min-w-0">
+          <label for="questionOptionInput_${index}" class="block text-[11px] font-semibold kuri-text-secondary">
+            Options <span class="font-normal">(custom pills)</span>
+          </label>
+          <div class="flex flex-wrap gap-1.5">${(question.options || []).map((option, optionIndex) => `
             <span class="inline-flex items-center gap-1 rounded-full bg-[#D20000]/10 dark:bg-[#D20000]/20 border border-[#D20000]/30 px-2.5 py-1 text-[10px] kuri-text-primary">
               ${escapeHtml(option)}
               <button type="button" onclick="removeQuestionOption(${index}, ${optionIndex})" aria-label="Remove ${escapeHtml(option)}" class="text-[#D20000]">&times;</button>
             </span>
           `).join('')}</div>
-          <div class="mt-2 flex gap-2">
-            <input id="questionOptionInput_${index}" type="text" maxlength="80" class="flex-1 kuri-input border rounded-lg px-3 py-2 text-base sm:text-xs" placeholder="Add an option" />
-            <button type="button" onclick="addQuestionOption(${index})" class="px-3 rounded-lg kuri-surface border text-xs font-semibold">Add</button>
+          <div class="flex gap-2 min-w-0">
+            <input id="questionOptionInput_${index}" type="text" maxlength="80" class="min-w-0 w-full flex-1 kuri-input border rounded-lg px-3 py-2 text-base sm:text-xs" placeholder="Add an option" />
+            <button type="button" onclick="addQuestionOption(${index})" class="shrink-0 min-h-[40px] px-3.5 rounded-lg kuri-surface border text-xs font-semibold">Add</button>
           </div>
-        </label>
+        </div>
       ` : ''}
     </article>
   `).join('');
@@ -4775,6 +4777,7 @@ function addQuestionOption(index) {
   if (!question || !option || question.options.includes(option) || question.options.length >= 30) return;
   question.options.push(option.slice(0, 80));
   refreshCustomFormQuestions();
+  scheduleStudioDraftAutoSave();
 }
 
 function removeQuestionOption(index, optionIndex) {
@@ -4782,6 +4785,7 @@ function removeQuestionOption(index, optionIndex) {
   if (!question) return;
   question.options.splice(optionIndex, 1);
   refreshCustomFormQuestions();
+  scheduleStudioDraftAutoSave();
 }
 
 function addFormQuestion() {
@@ -6023,6 +6027,8 @@ Object.assign(window, {
   updateFormQuestion,
   moveFormQuestion,
   removeFormQuestion,
+  addQuestionOption,
+  removeQuestionOption,
   handlePublishEvent,
   handleToggleEventStatus,
   handleToggleEventFeatured,

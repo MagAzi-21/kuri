@@ -5120,7 +5120,9 @@ function editEvent(eventId) {
         refreshPriorityQuotaPanel();
       }
     })
-    .catch(() => {});
+    .catch((err) => {
+      showToast(err.message || 'Could not load saved priority members.', 'adminToast', 'adminToastText');
+    });
   const { channels, rules } = getEventEligibilityRequirements(event);
   const presetIds = new Set(PRESET_COMMUNITIES.map((community) => community.id));
   adminState.customCommunities = channels
@@ -5496,18 +5498,21 @@ async function handlePublishEvent(e) {
       ? uploadedPoster?.path || editingEvent?.posterPath || null
       : null;
     await saveEvent(draft);
+    let savedMemberCount = null;
     if (draft.priorityConfig?.enabled) {
       if (adminState.priorityStudio.pendingEntries.length > 0) {
-        await saveEventPriorityMembers(
+        const memberRes = await saveEventPriorityMembers(
           draft.id,
           adminState.priorityStudio.pendingEntries,
           adminState.priorityStudio.appendMode
         );
+        savedMemberCount = Number(memberRes?.member_count ?? adminState.priorityStudio.pendingEntries.length);
       } else if (editingEvent) {
         await reconcileEventPriorityMatches(draft.id);
       }
       await window.KuriNewData.initializeAdminData(adminState.auth);
     }
+    adminState.lastSavedMemberCount = savedMemberCount;
   } catch (error) {
     hapticNotification('error');
     let message = error.message || (editingEvent ? 'Could not update the event.' : 'Could not publish the event.');
@@ -5539,11 +5544,15 @@ async function handlePublishEvent(e) {
   }
 
   const action = editingEvent ? 'Updated' : 'Published';
+  const memberNote = Number.isFinite(adminState.lastSavedMemberCount)
+    ? ` (${adminState.lastSavedMemberCount} members saved)`
+    : '';
+  adminState.lastSavedMemberCount = null;
   clearSavedStudioDraft(editingEvent?.id || 'new');
   resetEventEditor();
   hapticNotification('success');
   renderAdminApp();
-  showToast(`${action} "${draft.title}".${cleanupWarning}`, 'adminToast', 'adminToastText', 'success');
+  showToast(`${action} "${draft.title}"${memberNote}.${cleanupWarning}`, 'adminToast', 'adminToastText', 'success');
 }
 
 async function handleToggleEventStatus(eventId) {

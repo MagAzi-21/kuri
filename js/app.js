@@ -1560,12 +1560,13 @@ function renderMiniAppEventDetailView(eventId) {
             </div>
 
             ${(ev.priorityConfig?.enabled || ev.priority_config?.enabled) ? (() => {
-              const memberLabel = escapeHtml((ev.priorityConfig?.label || ev.priority_config?.label || 'Member').trim());
+              const rawLabel = (ev.priorityConfig?.label || ev.priority_config?.label || '').trim();
+              const memberLabel = escapeHtml(!rawLabel || rawLabel.toLowerCase() === 'priority member' ? 'Partner Club' : rawLabel);
               return `
                 <div id="priorityCheckCard" class="kuri-surface border rounded-xl p-3.5 space-y-2.5">
                   <div>
-                    <div class="text-xs font-bold kuri-text-primary">${memberLabel} Verification <span class="font-normal kuri-text-secondary">(optional)</span></div>
-                    <p class="text-[11px] kuri-text-secondary mt-0.5">Already a ${memberLabel}? Check your membership below, or continue your application.</p>
+                    <div class="text-xs font-bold kuri-text-primary">Verify you are a member of ${memberLabel} <span class="font-normal kuri-text-secondary">(optional)</span></div>
+                    <p class="text-[11px] kuri-text-secondary mt-0.5">Optional — verifying your membership may increase your acceptance rate.</p>
                   </div>
                   <div class="flex gap-2 min-w-0">
                     <input id="priorityCheckInput" type="text" maxlength="160" placeholder="Email, phone, or @handle" class="min-w-0 w-full flex-1 kuri-input border rounded-xl px-3 py-2 text-base sm:text-xs" />
@@ -2220,13 +2221,14 @@ async function handleApplicantPriorityCheck(eventId) {
   }
   try {
     const res = await checkEventPriorityMembership(eventId, identifier);
-    const label = res?.label || 'Member';
+    const rawLabel = (res?.label || '').trim();
+    const label = !rawLabel || rawLabel.toLowerCase() === 'priority member' ? 'membership' : `${rawLabel} membership`;
     if (resultEl) {
       if (res?.matched) {
-        resultEl.textContent = `${label} membership verified.`;
+        resultEl.textContent = `Your ${label} is approved.`;
         resultEl.className = 'text-xs font-semibold text-emerald-600 dark:text-emerald-400';
       } else {
-        resultEl.textContent = `${label} membership not approved, but you can continue your application.`;
+        resultEl.textContent = `Sorry, your ${label} is not approved, but you can continue your application.`;
         resultEl.className = 'text-xs font-medium kuri-text-secondary';
       }
       resultEl.classList.remove('hidden');
@@ -2464,7 +2466,7 @@ const adminState = {
   scannerEventId: 'ALL',
   lastScanResult: null,
   priorityStudio: {
-    label: 'Priority Member',
+    label: 'Partner Member',
     percent: 32,
     overflowMode: 'floor',
     released: false,
@@ -2668,7 +2670,7 @@ function normalizePriorityPhoneClient(rawValue) {
 
 function resetPriorityStudio() {
   adminState.priorityStudio = {
-    label: 'Priority Member',
+    label: 'Partner Member',
     percent: 32,
     overflowMode: 'floor',
     released: false,
@@ -5105,7 +5107,7 @@ function editEvent(eventId) {
   resetPriorityStudio();
   adminState.editingEventId = event.id;
   const pCfg = event.priorityConfig || event.priority_config || {};
-  adminState.priorityStudio.label = pCfg.label || 'Priority Member';
+  adminState.priorityStudio.label = pCfg.label || 'Partner Member';
   adminState.priorityStudio.percent = Number(pCfg.percent) || 32;
   adminState.priorityStudio.overflowMode = pCfg.overflowMode || 'floor';
   adminState.priorityStudio.released = Boolean(pCfg.released);
@@ -5323,7 +5325,7 @@ function buildOrganizerEventDraft(editingEvent) {
     priorityConfig: modules.priorityQuota
       ? {
           enabled: true,
-          label: (fieldValue('evPriorityLabel') || adminState.priorityStudio.label || 'Priority Member').trim(),
+          label: (fieldValue('evPriorityLabel') || adminState.priorityStudio.label || 'Partner Member').trim(),
           percent: Math.min(99, Math.max(1, Number(fieldValue('evPriorityPercent') || adminState.priorityStudio.percent) || 32)),
           overflowMode: adminState.priorityStudio.overflowMode || 'floor',
           released: Boolean(adminState.priorityStudio.released),

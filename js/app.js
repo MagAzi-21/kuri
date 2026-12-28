@@ -4691,9 +4691,7 @@ async function handleOrganizerApply(e) {
 
     hapticNotification('success');
     adminState.authMode = 'signin';
-    adminState.authSuccessMsg = res.confirmationRequired
-      ? `Application submitted for ${res.organizer.orgName}. Check your email to confirm the account; a Super Admin must approve it before sign-in.`
-      : `Application submitted for ${res.organizer.orgName}. A Super Admin must approve your account before sign-in.`;
+    adminState.authSuccessMsg = `Application submitted for ${res.organizer.orgName}. A Super Admin must approve your account before sign-in.`;
     renderAdminApp();
   } catch (error) {
     hapticNotification('error');

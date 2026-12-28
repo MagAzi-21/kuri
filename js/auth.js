@@ -87,42 +87,31 @@
       return { ok: false, error: 'Password must be at least 8 characters.' };
     }
 
-    const { data, error } = await getClient().auth.signUp({
-      email: cleanEmail,
-      password,
-      options: {
-        emailRedirectTo: `${window.location.origin}/admin.html`,
-        data: {
-          full_name: cleanName,
-          org_name: cleanOrg,
-          telegram_id: cleanTgId,
-        },
+    const response = await fetch('/api/apply-organizer', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
       },
+      body: JSON.stringify({
+        name: cleanName,
+        orgName: cleanOrg,
+        tgId: cleanTgId,
+        email: cleanEmail,
+        password,
+      }),
     });
-    if (error) {
-      const errorMessage = String(error.message || '');
-      if (
-        error.code === 'over_email_send_rate_limit' ||
-        /email rate limit exceeded/i.test(errorMessage)
-      ) {
-        return {
-          ok: false,
-          error: 'Too many confirmation emails were requested recently. Check your inbox for the latest email. If you already applied, switch to Sign In; otherwise wait before trying again.',
-        };
-      }
-      return { ok: false, error: errorMessage || 'Could not submit the organizer application.' };
-    }
-    if (!data.user) return { ok: false, error: 'Supabase did not create an account.' };
-
-    if (data.session) {
-      const { error: signOutError } = await getClient().auth.signOut();
-      if (signOutError) throw new Error(signOutError.message || 'Could not end the pending signup session.');
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result?.ok || !result?.organizer) {
+      return {
+        ok: false,
+        error: result?.error || 'Could not submit the organizer application.',
+      };
     }
 
     return {
       ok: true,
-      organizer: { name: cleanName, orgName: cleanOrg, email: cleanEmail, status: 'PENDING' },
-      confirmationRequired: !data.session,
+      organizer: result.organizer,
+      confirmationRequired: false,
     };
   }
 

@@ -344,11 +344,30 @@
   }
 
   async function updateOrganizerStatus(orgId, status) {
-    const { error } = await requireSupabase().rpc('set_organizer_status', {
-      target_profile_id: orgId,
-      new_status: status,
+    const auth = await window.KuriAdminAuth?.checkAdminAuth?.();
+    if (!auth?.authenticated || String(auth.role || '').toUpperCase() !== 'SUPER_ADMIN') {
+      throw new Error('Only Super Admins may update organizer status.');
+    }
+    const { data: sessionData, error: sessionError } = await requireSupabase().auth.getSession();
+    throwOnSupabaseError(sessionError);
+    const accessToken = sessionData?.session?.access_token;
+    if (!accessToken) {
+      throw new Error('Super Admin sign-in session is missing or expired.');
+    }
+
+    const response = await fetch('/api/organizer-status', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({ orgId, status }),
     });
-    throwOnSupabaseError(error);
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result?.ok) {
+      throw new Error(result?.error || 'Could not update organizer status.');
+    }
+
     const list = getOrganizers();
     const target = list.find((o) => o.id === orgId);
     if (!target) return null;
@@ -358,10 +377,30 @@
   }
 
   async function deleteOrganizer(orgId) {
-    const { error } = await requireSupabase().rpc('remove_organizer', {
-      target_profile_id: orgId,
+    const auth = await window.KuriAdminAuth?.checkAdminAuth?.();
+    if (!auth?.authenticated || String(auth.role || '').toUpperCase() !== 'SUPER_ADMIN') {
+      throw new Error('Only Super Admins may remove staff accounts.');
+    }
+    const { data: sessionData, error: sessionError } = await requireSupabase().auth.getSession();
+    throwOnSupabaseError(sessionError);
+    const accessToken = sessionData?.session?.access_token;
+    if (!accessToken) {
+      throw new Error('Super Admin sign-in session is missing or expired.');
+    }
+
+    const response = await fetch('/api/delete-organizer', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({ orgId }),
     });
-    throwOnSupabaseError(error);
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result?.ok) {
+      throw new Error(result?.error || 'Could not remove the staff account.');
+    }
+
     const list = getOrganizers().filter((o) => o.id !== orgId);
     writeJson(STORAGE_KEYS.ORGANIZERS, list);
     return list;

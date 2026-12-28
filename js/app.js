@@ -3652,6 +3652,7 @@ function renderAdminApplicantsTab(visibleEvents, visibleApps, isSuperAdmin) {
     });
 
   const pendingScoreCount = filtered.filter((a) => a.status === 'PENDING').length;
+  const unscoredPendingCount = filtered.filter((a) => a.status === 'PENDING' && typeof a.aiScore !== 'number').length;
 
   const renderAiScoreBadge = (app) => {
     if (typeof app.aiScore !== 'number') return '';
@@ -3736,7 +3737,7 @@ function renderAdminApplicantsTab(visibleEvents, visibleApps, isSuperAdmin) {
             class="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[44px] rounded-xl bg-[#D20000] hover:bg-[#B91C1C] dark:hover:bg-[#E10600] disabled:opacity-50 text-white text-xs font-bold transition active:scale-[0.98]"
           >
             <i data-lucide="${adminState.aiScoring ? 'loader-2' : 'sliders-horizontal'}" class="w-3.5 h-3.5 ${adminState.aiScoring ? 'animate-spin' : ''}"></i>
-            <span>${adminState.aiScoring ? 'Scoring...' : `Score Pending (${pendingScoreCount})`}</span>
+            <span>${adminState.aiScoring ? 'Scoring...' : unscoredPendingCount > 0 ? `Score Unscored (${unscoredPendingCount})` : `Re-score Pending (${pendingScoreCount})`}</span>
           </button>
           <button
             type="button"
@@ -5938,14 +5939,15 @@ function toggleSortByAiScore() {
 async function handleScorePendingApplicants() {
   if (adminState.aiScoring) return;
   const { visibleApps } = getAdminScopeData();
-  const pendingIds = visibleApps
-    .filter((app) => {
-      const matchEvent = adminState.filterEventId === 'ALL' || app.eventId === adminState.filterEventId;
-      const matchPriority = adminState.filterPriority === 'ALL'
-        || (adminState.filterPriority === 'PRIORITY' && Boolean(app.priorityMatched))
-        || (adminState.filterPriority === 'GENERAL' && !app.priorityMatched);
-      return app.status === 'PENDING' && matchEvent && matchPriority;
-    })
+  const matchingPending = visibleApps.filter((app) => {
+    const matchEvent = adminState.filterEventId === 'ALL' || app.eventId === adminState.filterEventId;
+    const matchPriority = adminState.filterPriority === 'ALL'
+      || (adminState.filterPriority === 'PRIORITY' && Boolean(app.priorityMatched))
+      || (adminState.filterPriority === 'GENERAL' && !app.priorityMatched);
+    return app.status === 'PENDING' && matchEvent && matchPriority;
+  });
+  const unscoredPending = matchingPending.filter((app) => typeof app.aiScore !== 'number');
+  const pendingIds = (unscoredPending.length > 0 ? unscoredPending : matchingPending)
     .slice(0, 25)
     .map((app) => app.passId);
 

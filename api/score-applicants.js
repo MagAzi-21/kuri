@@ -26,12 +26,30 @@ async function getSupabaseRow(projectUrl, serviceKey, table, filters, select) {
   return rows[0] || null;
 }
 
-function summarizeAnswers(answers) {
+function buildQuestionLabelMap(eventPayload) {
+  const map = new Map();
+  const lists = [
+    eventPayload?.customFormQuestions,
+    eventPayload?.customQuestions,
+  ];
+  for (const list of lists) {
+    if (!Array.isArray(list)) continue;
+    for (const q of list) {
+      if (!q?.id) continue;
+      const label = String(q.label || q.title || q.question || q.id).trim();
+      if (label) map.set(String(q.id), label.slice(0, 120));
+    }
+  }
+  return map;
+}
+
+function summarizeAnswers(answers, questionLabels) {
   if (!answers || typeof answers !== "object") return {};
   const out = {};
   for (const [k, v] of Object.entries(answers)) {
     if (v === null || v === undefined || v === "") continue;
-    out[String(k).slice(0, 60)] = Array.isArray(v)
+    const label = questionLabels?.get(String(k)) || String(k).slice(0, 60);
+    out[label] = Array.isArray(v)
       ? v.map((item) => String(item).slice(0, 120))
       : String(v).slice(0, 300);
   }
@@ -152,6 +170,7 @@ module.exports = async function handler(req, res) {
             category: ev.category || "",
             location: ev.location || "",
             description: String(ev.payload?.description || "").slice(0, 400),
+            questionLabels: buildQuestionLabelMap(ev.payload),
           });
         }
       }
@@ -171,13 +190,18 @@ module.exports = async function handler(req, res) {
         github: String(p.github || "").slice(0, 160),
         pitch: String(p.pitch || "").slice(0, 500),
         priorityMatched: Boolean(p.priorityMatched),
-        answers: summarizeAnswers(p.answers),
+        answers: summarizeAnswers(p.answers, ev.questionLabels),
       };
     });
 
     const promptText = [
       "You are an objective event application reviewer for Kuri Creatives & Events.",
-      "Score each applicant from 0 to 100 based on their relevance, effort, clarity, and fit for the event.",
+      "Score each applicant across the FULL 0 to 100 scale based on their relevance, effort, clarity, and fit for the event.",
+      "Use the full range decisively — do NOT cluster everyone around 50:",
+      "- 80-100 (STRONG): Clear, specific, high-effort answers/pitch matching the event and criteria.",
+      "- 55-79 (GOOD): Relevant and decent effort, though missing some depth or specifics.",
+      "- 25-54 (WEAK): Generic, vague, or minimal effort.",
+      "- 0-24 (WEAK): Empty, spam, gibberish, off-topic, or zero-effort answers.",
       criteria
         ? `Organizer scoring criteria (prioritize this): ${criteria}`
         : "No custom criteria provided; evaluate based on the event title/description, completeness, and quality of pitch/answers.",

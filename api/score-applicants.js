@@ -133,7 +133,7 @@ module.exports = async function handler(req, res) {
     if (uniqueEventIds.length > 0) {
       const escapedEv = uniqueEventIds.map((id) => `"${String(id).replace(/"/g, "")}"`).join(",");
       const evParams = new URLSearchParams({
-        select: "id,title,campaign_type,category,location,payload",
+        select: "id,campaign_type,category,location,payload",
         id: `in.(${escapedEv})`,
       });
       const evResponse = await fetch(`${projectUrl}/rest/v1/events?${evParams}`, {
@@ -147,7 +147,7 @@ module.exports = async function handler(req, res) {
         for (const ev of events) {
           eventMap.set(ev.id, {
             id: ev.id,
-            title: ev.title,
+            title: ev.payload?.title || ev.id,
             campaignType: ev.campaign_type || "event",
             category: ev.category || "",
             location: ev.location || "",

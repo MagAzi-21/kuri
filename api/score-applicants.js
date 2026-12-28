@@ -189,38 +189,68 @@ module.exports = async function handler(req, res) {
       `Applicants JSON:\n${JSON.stringify(candidates)}`,
     ].join("\n");
 
-    const geminiResponse = await fetch(
-      "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": geminiKey,
-        },
-        body: JSON.stringify({
-          contents: [{ role: "user", parts: [{ text: promptText }] }],
-          generationConfig: {
-            temperature: 0.2,
-            responseMimeType: "application/json",
-            responseSchema: {
-              type: "ARRAY",
-              items: {
-                type: "OBJECT",
-                properties: {
-                  passId: { type: "STRING" },
-                  score: { type: "INTEGER" },
-                  fit: { type: "STRING", enum: ["STRONG", "GOOD", "WEAK"] },
-                  summary: { type: "STRING" },
-                },
-                required: ["passId", "score", "fit", "summary"],
-              },
-            },
-          },
-        }),
-      },
-    );
+    const models = [
+      "gemini-3.5-flash-lite",
+      "gemini-flash-lite-latest",
+      "gemini-flash-latest",
+    ];
+    let geminiData = null;
+    let lastError = null;
 
-    const geminiData = await readJson(geminiResponse, "Gemini scoring failed");
+    for (const model of models) {
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const geminiResponse = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "x-goog-api-key": geminiKey,
+            },
+            body: JSON.stringify({
+              contents: [{ role: "user", parts: [{ text: promptText }] }],
+              generationConfig: {
+                temperature: 0.2,
+                responseMimeType: "application/json",
+                responseSchema: {
+                  type: "ARRAY",
+                  items: {
+                    type: "OBJECT",
+                    properties: {
+                      passId: { type: "STRING" },
+                      score: { type: "INTEGER" },
+                      fit: { type: "STRING", enum: ["STRONG", "GOOD", "WEAK"] },
+                      summary: { type: "STRING" },
+                    },
+                    required: ["passId", "score", "fit", "summary"],
+                  },
+                },
+              },
+            }),
+          },
+        );
+
+        if (geminiResponse.ok) {
+          geminiData = await geminiResponse.json();
+          break;
+        }
+
+        const errBody = await geminiResponse.json().catch(() => null);
+        const detail = errBody?.error?.message || errBody?.message || `HTTP ${geminiResponse.status}`;
+        lastError = new Error(`Gemini scoring failed (${model}): ${detail}`);
+
+        const isTransient = geminiResponse.status === 429 || geminiResponse.status === 503 || /high demand|unavailable|overloaded/i.test(detail);
+        if (!isTransient) break;
+        if (attempt === 0) {
+          await new Promise((resolve) => setTimeout(resolve, 900));
+        }
+      }
+      if (geminiData) break;
+    }
+
+    if (!geminiData) {
+      throw lastError || new Error("Gemini scoring failed.");
+    }
     const rawText = geminiData?.candidates?.[0]?.content?.parts?.[0]?.text || "[]";
     let parsedScores;
     try {

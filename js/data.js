@@ -715,6 +715,48 @@
     return removed;
   }
 
+  async function scoreApplicants({ eventId = 'ALL', passIds = null, criteria = '' } = {}) {
+    const auth = await window.KuriAdminAuth?.checkAdminAuth?.();
+    const role = String(auth?.role || '').toUpperCase();
+    if (!auth?.authenticated || !['SUPER_ADMIN', 'ORGANIZER'].includes(role)) {
+      throw new Error('Only approved Organizers or Super Admins can score applications.');
+    }
+    const { data: sessionData, error: sessionError } = await requireSupabase().auth.getSession();
+    throwOnSupabaseError(sessionError);
+    const accessToken = sessionData?.session?.access_token;
+    if (!accessToken) {
+      throw new Error('Sign-in session is missing or expired.');
+    }
+
+    const response = await fetch('/api/score-applicants', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({ eventId, passIds, criteria }),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result?.ok) {
+      throw new Error(result?.error || 'Could not score applicants.');
+    }
+
+    const byId = new Map((result.results || []).map((item) => [item.passId, item]));
+    const updated = getApplications().map((app) => {
+      const scored = byId.get(app.passId);
+      if (!scored) return app;
+      return {
+        ...app,
+        aiScore: scored.aiScore,
+        aiFit: scored.aiFit,
+        aiSummary: scored.aiSummary,
+        aiScoredAt: scored.aiScoredAt,
+      };
+    });
+    cacheApplications(updated);
+    return result;
+  }
+
   function getEventApplicantCount(eventId) {
     const event = getEvents().find((item) => item.id === eventId);
     const cachedCount = getApplications().filter(
@@ -1167,6 +1209,7 @@
     saveApplication,
     updateApplicationStatus,
     removeApplication,
+    scoreApplicants,
     markApplicationCheckedIn,
     getEventApplicantCount,
     checkEventPriorityMembership,

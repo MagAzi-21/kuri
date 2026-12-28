@@ -15,6 +15,7 @@ const {
   saveApplication,
   updateApplicationStatus,
   removeApplication,
+  scoreApplicants,
   markApplicationCheckedIn,
   getEventApplicantCount,
   checkEventPriorityMembership,
@@ -2575,6 +2576,9 @@ const adminState = {
   filterEventId: 'ALL',
   filterStatus: 'ALL',
   filterPriority: 'ALL',
+  aiCriteria: '',
+  aiScoring: false,
+  sortByAiScore: false,
   scannerEventId: 'ALL',
   lastScanResult: null,
   priorityStudio: {
@@ -3630,15 +3634,35 @@ function renderAdminApplicantsTab(visibleEvents, visibleApps, isSuperAdmin) {
   const events = visibleEvents;
   const allApps = visibleApps;
 
-  const filtered = allApps.filter((app) => {
-    const matchOrg = !isSuperAdmin || adminState.filterOrganizerId === 'ALL' || (app.organizerId || 'super_admin') === adminState.filterOrganizerId;
-    const matchEvent = adminState.filterEventId === 'ALL' || app.eventId === adminState.filterEventId;
-    const matchStatus = adminState.filterStatus === 'ALL' || app.status === adminState.filterStatus;
-    const matchPriority = adminState.filterPriority === 'ALL'
-      || (adminState.filterPriority === 'PRIORITY' && Boolean(app.priorityMatched))
-      || (adminState.filterPriority === 'GENERAL' && !app.priorityMatched);
-    return matchOrg && matchEvent && matchStatus && matchPriority;
-  });
+  const filtered = allApps
+    .filter((app) => {
+      const matchOrg = !isSuperAdmin || adminState.filterOrganizerId === 'ALL' || (app.organizerId || 'super_admin') === adminState.filterOrganizerId;
+      const matchEvent = adminState.filterEventId === 'ALL' || app.eventId === adminState.filterEventId;
+      const matchStatus = adminState.filterStatus === 'ALL' || app.status === adminState.filterStatus;
+      const matchPriority = adminState.filterPriority === 'ALL'
+        || (adminState.filterPriority === 'PRIORITY' && Boolean(app.priorityMatched))
+        || (adminState.filterPriority === 'GENERAL' && !app.priorityMatched);
+      return matchOrg && matchEvent && matchStatus && matchPriority;
+    })
+    .sort((a, b) => {
+      if (!adminState.sortByAiScore) return 0;
+      const scoreA = typeof a.aiScore === 'number' ? a.aiScore : -1;
+      const scoreB = typeof b.aiScore === 'number' ? b.aiScore : -1;
+      return scoreB - scoreA;
+    });
+
+  const pendingScoreCount = filtered.filter((a) => a.status === 'PENDING').length;
+
+  const renderAiScoreBadge = (app) => {
+    if (typeof app.aiScore !== 'number') return '';
+    const fit = String(app.aiFit || (app.aiScore >= 80 ? 'STRONG' : app.aiScore >= 55 ? 'GOOD' : 'WEAK')).toUpperCase();
+    const cls = fit === 'STRONG'
+      ? 'bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/70'
+      : fit === 'GOOD'
+        ? 'bg-amber-50 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800/70'
+        : 'bg-zinc-100 dark:bg-zinc-900 text-zinc-600 dark:text-zinc-400 border-zinc-200 dark:border-zinc-700';
+    return `<span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border ${cls}">${app.aiScore} • ${escapeHtml(fit)}</span>`;
+  };
 
   const selectedEvent = adminState.filterEventId !== 'ALL'
     ? events.find((event) => event.id === adminState.filterEventId)
@@ -3693,6 +3717,38 @@ function renderAdminApplicantsTab(visibleEvents, visibleApps, isSuperAdmin) {
 
       ${priorityStats ? renderPriorityQuotaMeterCard(selectedEvent, priorityStats) : ''}
 
+      <div class="kuri-card border rounded-2xl p-3.5 sm:p-4 flex flex-col lg:flex-row lg:items-center gap-2.5">
+        <div class="flex-1 min-w-0">
+          <input
+            id="adminAiCriteria"
+            type="text"
+            value="${escapeHtml(adminState.aiCriteria || '')}"
+            oninput="adminState.aiCriteria = this.value"
+            placeholder="AI scoring criteria (optional, e.g. Active GitHub, clear project pitch, builder role)"
+            class="w-full kuri-input border rounded-xl px-3.5 py-2.5 text-base sm:text-xs kuri-text-primary focus:outline-none focus:border-[#D20000]"
+          />
+        </div>
+        <div class="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onclick="handleScorePendingApplicants()"
+            ${adminState.aiScoring || pendingScoreCount === 0 ? 'disabled' : ''}
+            class="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[44px] rounded-xl bg-[#D20000] hover:bg-[#B91C1C] dark:hover:bg-[#E10600] disabled:opacity-50 text-white text-xs font-bold transition active:scale-[0.98]"
+          >
+            <i data-lucide="${adminState.aiScoring ? 'loader-2' : 'sliders-horizontal'}" class="w-3.5 h-3.5 ${adminState.aiScoring ? 'animate-spin' : ''}"></i>
+            <span>${adminState.aiScoring ? 'Scoring...' : `Score Pending (${pendingScoreCount})`}</span>
+          </button>
+          <button
+            type="button"
+            onclick="toggleSortByAiScore()"
+            class="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 min-h-[44px] rounded-xl border text-xs font-bold transition ${adminState.sortByAiScore ? 'bg-[#D20000]/10 border-[#D20000]/40 text-[#D20000] dark:text-[#E10600]' : 'kuri-surface kuri-text-secondary hover:opacity-85'}"
+          >
+            <i data-lucide="arrow-up-down" class="w-3.5 h-3.5"></i>
+            <span>Sort by Score</span>
+          </button>
+        </div>
+      </div>
+
       ${
         filtered.length === 0
           ? `
@@ -3714,7 +3770,10 @@ function renderAdminApplicantsTab(visibleEvents, visibleApps, isSuperAdmin) {
                   <div class="text-sm font-extrabold kuri-text-primary truncate">${escapeHtml(app.attendeeName)}</div>
                   <div class="text-xs font-mono kuri-text-secondary truncate">${escapeHtml(app.handle)} • TG ${escapeHtml(app.tgId)}</div>
                 </div>
-                <span class="px-2.5 py-1 rounded-full text-[10px] font-mono font-bold shrink-0 ${statusBadgeClass(app.status)}">${escapeHtml(app.status)}</span>
+                <div class="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+                  ${renderAiScoreBadge(app)}
+                  <span class="px-2.5 py-1 rounded-full text-[10px] font-mono font-bold shrink-0 ${statusBadgeClass(app.status)}">${escapeHtml(app.status)}</span>
+                </div>
               </div>
 
               <div class="text-xs kuri-text-secondary space-y-1.5 kuri-surface border rounded-xl p-3">
@@ -3729,6 +3788,7 @@ function renderAdminApplicantsTab(visibleEvents, visibleApps, isSuperAdmin) {
                 <div><span class="text-zinc-500">Phone:</span> <span class="font-mono">${escapeHtml(app.phone || 'N/A')}</span></div>
                 ${app.github ? `<div><a href="${escapeHtml(app.github)}" target="_blank" rel="noopener noreferrer" class="text-[#D20000] dark:text-[#E10600] hover:underline font-mono break-all inline-flex items-center gap-1"><i data-lucide="external-link" class="w-3 h-3 shrink-0"></i><span>${escapeHtml(app.github)}</span></a></div>` : ''}
                 ${app.pitch ? `<div class="pt-1 italic">"${escapeHtml(app.pitch)}"</div>` : ''}
+                ${app.aiSummary ? `<div class="pt-1 text-[11px] font-medium kuri-text-primary border-t border-zinc-200 dark:border-zinc-800 mt-1.5">AI Note: ${escapeHtml(app.aiSummary)}</div>` : ''}
               </div>
 
               ${renderApplicantAnswers(app)}
@@ -3794,7 +3854,11 @@ function renderAdminApplicantsTab(visibleEvents, visibleApps, isSuperAdmin) {
                     ${app.github ? `<a href="${escapeHtml(app.github)}" target="_blank" rel="noopener noreferrer" class="text-[#D20000] dark:text-[#E10600] hover:underline font-mono text-[11px] break-all">${escapeHtml(app.github)}</a>` : ''}
                   </td>
                   <td class="py-3.5 px-4 align-top">
-                    <span class="px-2.5 py-1 rounded-full text-[10px] font-mono font-bold inline-block ${statusBadgeClass(app.status)}">${escapeHtml(app.status)}</span>
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <span class="px-2.5 py-1 rounded-full text-[10px] font-mono font-bold inline-block ${statusBadgeClass(app.status)}">${escapeHtml(app.status)}</span>
+                      ${renderAiScoreBadge(app)}
+                    </div>
+                    ${app.aiSummary ? `<div class="text-[11px] kuri-text-secondary mt-1.5 max-w-[220px] leading-snug">${escapeHtml(app.aiSummary)}</div>` : ''}
                   </td>
                   <td class="py-3.5 px-4 align-top text-right whitespace-nowrap">
                     ${renderApplicantAnswers(app)}
@@ -5866,6 +5930,50 @@ async function handleUpdateAppStatus(passId, status) {
   }
 }
 
+function toggleSortByAiScore() {
+  adminState.sortByAiScore = !adminState.sortByAiScore;
+  renderAdminApp();
+}
+
+async function handleScorePendingApplicants() {
+  if (adminState.aiScoring) return;
+  const { visibleApps } = getAdminScopeData();
+  const pendingIds = visibleApps
+    .filter((app) => {
+      const matchEvent = adminState.filterEventId === 'ALL' || app.eventId === adminState.filterEventId;
+      const matchPriority = adminState.filterPriority === 'ALL'
+        || (adminState.filterPriority === 'PRIORITY' && Boolean(app.priorityMatched))
+        || (adminState.filterPriority === 'GENERAL' && !app.priorityMatched);
+      return app.status === 'PENDING' && matchEvent && matchPriority;
+    })
+    .slice(0, 25)
+    .map((app) => app.passId);
+
+  if (pendingIds.length === 0) {
+    showToast('No pending applications in this view to score.', 'adminToast', 'adminToastText');
+    return;
+  }
+
+  adminState.aiScoring = true;
+  renderAdminApp();
+  try {
+    const result = await scoreApplicants({
+      eventId: adminState.filterEventId || 'ALL',
+      passIds: pendingIds,
+      criteria: adminState.aiCriteria || '',
+    });
+    adminState.sortByAiScore = true;
+    hapticNotification('success');
+    showToast(`Scored ${result.scoredCount || 0} pending application(s).`, 'adminToast', 'adminToastText');
+  } catch (error) {
+    hapticNotification('error');
+    showToast(error.message || 'Could not score applicants.', 'adminToast', 'adminToastText');
+  } finally {
+    adminState.aiScoring = false;
+    renderAdminApp();
+  }
+}
+
 function renderRemoveApplicationModal(app) {
   const applicantName = app.attendeeName || 'this applicant';
   return `
@@ -5947,7 +6055,7 @@ function exportApplicantsCsv() {
     return;
   }
 
-  const headers = ['PassCode', 'TG_ID', 'Organizer', 'Event', 'Name', 'Handle', 'Phone', 'Organization', 'Role', 'SquadCode', 'Status', 'CheckedIn'];
+  const headers = ['PassCode', 'TG_ID', 'Organizer', 'Event', 'Name', 'Handle', 'Phone', 'Organization', 'Role', 'SquadCode', 'Status', 'CheckedIn', 'AI_Score', 'AI_Summary'];
   const rows = apps.map((a) =>
     [
       ['APPROVED', 'CHECKED_IN'].includes(a.status) ? a.passCode || '' : '',
@@ -5962,6 +6070,8 @@ function exportApplicantsCsv() {
       a.squadCode || '',
       a.status,
       a.checkedIn ? 'YES' : 'NO',
+      typeof a.aiScore === 'number' ? a.aiScore : '',
+      a.aiSummary || '',
     ]
       .map((cell) => `"${String(cell ?? '').replaceAll('"', '""')}"`)
       .join(',')
@@ -6284,6 +6394,8 @@ Object.assign(window, {
   handlePriorityPasteInput,
   handleDeleteSavedPriorityMember,
   handleUpdateAppStatus,
+  toggleSortByAiScore,
+  handleScorePendingApplicants,
   confirmRemoveApplication,
   closeRemoveApplicationModal,
   executeRemoveApplication,

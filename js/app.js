@@ -449,6 +449,10 @@ function renderApplicantAnswers(application) {
           const content = values.filter((item) => item !== null && item !== '').map((item) => {
             const text = String(item);
             if (/^https?:\/\//i.test(text)) {
+              if (question.type === 'file_upload') {
+                const fileName = decodeURIComponent(text.split('/').pop() || 'Uploaded file').replace(/^\w+-\d+-[a-z0-9]+-/, '');
+                return `<a href="${escapeHtml(text)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg kuri-card border text-[11px] font-semibold text-[#D20000] dark:text-[#E10600] hover:opacity-85"><i data-lucide="file-text" class="w-3.5 h-3.5 shrink-0"></i><span>${escapeHtml(fileName || 'Open File')}</span></a>`;
+              }
               return `<a href="${escapeHtml(text)}" target="_blank" rel="noopener noreferrer" class="text-[#D20000] dark:text-[#E10600] underline break-all">${escapeHtml(text)}</a>`;
             }
             if (question.type === 'multi_select') {
@@ -1267,6 +1271,25 @@ function renderApplicationCustomFields(event, savedAnswers = {}) {
       `).join('')}</div>`;
     } else if (qType === 'url' || qType === 'file_link') {
       control = `<input name="${name}" type="url" maxlength="1000" value="${escapeHtml(savedVal ?? '')}" placeholder="${escapeHtml(question.placeholder || 'https://')}" ${question.required ? 'required' : ''} class="${inputClass}" />`;
+    } else if (qType === 'file_upload') {
+      const existingUrl = typeof savedVal === 'string' && /^https?:\/\//i.test(savedVal) ? savedVal : '';
+      const existingLabel = existingUrl ? decodeURIComponent(existingUrl.split('/').pop() || 'Uploaded file').replace(/^\w+-\d+-[a-z0-9]+-/, '') : '';
+      control = `
+        <div class="mt-1 space-y-2">
+          <input type="hidden" name="${name}" value="${escapeHtml(existingUrl)}" data-file-upload-value="${id}" />
+          <input
+            type="file"
+            accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.txt,.zip"
+            onchange="handleApplicantFileUpload(this, '${id}', '${escapeHtml(event?.id || '')}')"
+            class="block w-full text-xs kuri-text-secondary file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border file:border-zinc-300 dark:file:border-zinc-700 file:text-xs file:font-semibold file:kuri-card file:kuri-text-primary hover:file:opacity-85 cursor-pointer"
+          />
+          <div id="fileUploadStatus_${id}" class="text-[11px] kuri-text-secondary">
+            ${existingUrl
+              ? `<a href="${escapeHtml(existingUrl)}" target="_blank" rel="noopener noreferrer" class="text-[#D20000] dark:text-[#E10600] underline font-medium">Uploaded: ${escapeHtml(existingLabel || 'View file')}</a>`
+              : 'Max 3 MB • PDF, image, Word doc, TXT, or ZIP'}
+          </div>
+        </div>
+      `;
     } else {
       control = `<input name="${name}" type="text" maxlength="500" value="${escapeHtml(savedVal ?? '')}" placeholder="${escapeHtml(question.placeholder || '')}" ${question.required ? 'required' : ''} class="${inputClass}" />`;
     }
@@ -2425,7 +2448,11 @@ async function submitApplication(e, eventId) {
       value = String(formData.get(name) || '').trim();
     }
     if (question.required && (value === '' || value === null || (Array.isArray(value) && value.length === 0))) {
-      showToast(`Please answer: ${question.label}`);
+      showToast(
+        question.type === 'file_upload'
+          ? `Please upload a file for: ${question.label}`
+          : `Please answer: ${question.label}`
+      );
       Array.from(form.elements).find((element) => element.name === name)?.focus();
       return;
     }
@@ -5008,6 +5035,7 @@ function renderCustomFormQuestions() {
             { value: 'number', label: 'Number' },
             { value: 'url', label: 'URL / Link' },
             { value: 'file_link', label: 'File / Portfolio Link' },
+            { value: 'file_upload', label: 'File Upload (PDF, Image, Doc)' },
           ], { label: 'Question type', onchange: `updateFormQuestion(${index}, 'type', this.value)` })}
         </label>
         <label class="flex items-center gap-2 text-xs kuri-text-primary mt-4">
@@ -5045,7 +5073,7 @@ function refreshCustomFormQuestions() {
 function updateFormQuestion(index, property, value) {
   const question = adminState.customFormQuestions[index];
   if (!question) return;
-  if (property === 'type' && ['short_text', 'long_text', 'select', 'multi_select', 'number', 'url', 'file_link'].includes(value)) {
+  if (property === 'type' && ['short_text', 'long_text', 'select', 'multi_select', 'number', 'url', 'file_link', 'file_upload'].includes(value)) {
     question.type = value;
     refreshCustomFormQuestions();
   } else if (property === 'required') {
@@ -5075,6 +5103,63 @@ function removeQuestionOption(index, optionIndex) {
   question.options.splice(optionIndex, 1);
   refreshCustomFormQuestions();
   scheduleStudioDraftAutoSave();
+}
+
+function handleApplicantFileUpload(input, questionId, eventId) {
+  const file = input?.files?.[0];
+  if (!file) return;
+  const maxBytes = 3 * 1024 * 1024;
+  const statusEl = document.getElementById(`fileUploadStatus_${questionId}`);
+  const hiddenInput = document.querySelector(`input[data-file-upload-value="${CSS.escape(String(questionId))}"]`);
+
+  if (file.size > maxBytes) {
+    input.value = '';
+    if (statusEl) statusEl.textContent = 'File is too large (max 3 MB).';
+    showToast('File must be smaller than 3 MB.');
+    return;
+  }
+
+  if (statusEl) statusEl.textContent = `Uploading ${file.name}...`;
+  input.disabled = true;
+
+  const reader = new FileReader();
+  reader.onerror = () => {
+    input.disabled = false;
+    if (statusEl) statusEl.textContent = 'Could not read file.';
+    showToast('Could not read the selected file.');
+  };
+  reader.onload = async () => {
+    try {
+      const response = await fetch('/api/upload-applicant-file', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          eventId,
+          questionId,
+          fileName: file.name,
+          mimeType: file.type || 'application/octet-stream',
+          base64Data: String(reader.result || ''),
+        }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result?.ok || !result?.url) {
+        throw new Error(result?.error || 'Could not upload file.');
+      }
+      if (hiddenInput) hiddenInput.value = result.url;
+      if (statusEl) {
+        statusEl.innerHTML = `<a href="${escapeHtml(result.url)}" target="_blank" rel="noopener noreferrer" class="text-[#D20000] dark:text-[#E10600] underline font-medium">Uploaded: ${escapeHtml(file.name)}</a>`;
+      }
+      scheduleApplicantDraftAutoSave(eventId);
+      showToast('File uploaded.');
+    } catch (error) {
+      input.value = '';
+      if (statusEl) statusEl.textContent = error.message || 'Upload failed.';
+      showToast(error.message || 'Could not upload file.');
+    } finally {
+      input.disabled = false;
+    }
+  };
+  reader.readAsDataURL(file);
 }
 
 function addFormQuestion() {
@@ -6370,6 +6455,7 @@ Object.assign(window, {
   addCustomQuestion,
   removeCustomQuestion,
   addFormQuestion,
+  handleApplicantFileUpload,
   applyFormPreset,
   updateFormQuestion,
   moveFormQuestion,

@@ -128,7 +128,7 @@ def _validate_custom_answers(event_payload, submitted_answers):
 
     question_ids = set()
     cleaned_answers = {}
-    allowed_types = {"short_text", "long_text", "select", "multi_select", "number", "url", "file_link"}
+    allowed_types = {"short_text", "long_text", "select", "multi_select", "number", "url", "file_link", "file_upload"}
     for question in questions:
         if not isinstance(question, dict):
             raise ValueError("This campaign has an invalid application question.")
@@ -168,13 +168,13 @@ def _validate_custom_answers(event_payload, submitted_answers):
                 value = ""
             if not isinstance(value, str):
                 raise ValueError("Enter text for every text question.")
-            max_length = 5000 if field_type == "long_text" else 2000 if field_type in {"url", "file_link"} else 500
+            max_length = 5000 if field_type == "long_text" else 2000 if field_type in {"url", "file_link", "file_upload"} else 500
             value = value.strip()[:max_length]
             if field_type == "select":
                 options = question.get("options", [])
                 if value and (not isinstance(options, list) or value not in options):
                     raise ValueError("Select a valid option.")
-            if field_type in {"url", "file_link"} and value:
+            if field_type in {"url", "file_link", "file_upload"} and value:
                 try:
                     parsed_url = urlsplit(value)
                 except ValueError as exc:
@@ -617,8 +617,17 @@ class handler(BaseHTTPRequestHandler):
             self._send_json(400, {"error": str(exc)})
             return
         except (requests.RequestException, UnicodeDecodeError) as exc:
-            logger.error("Applicant data request failed (%s).", type(exc).__name__)
-            self._send_json(502, {"error": "Could not complete the data request. Try again shortly."})
+            detail = ""
+            resp = getattr(exc, "response", None)
+            if resp is not None:
+                try:
+                    err_json = resp.json()
+                    detail = str(err_json.get("message") or err_json.get("error") or "").strip()
+                except (ValueError, AttributeError):
+                    detail = ""
+            logger.error("Applicant data request failed (%s): %s", type(exc).__name__, detail or str(exc))
+            msg = f"Could not complete the data request: {detail}" if detail else "Could not complete the data request. Try again shortly."
+            self._send_json(502, {"error": msg})
             return
 
         self._send_json(200, result)

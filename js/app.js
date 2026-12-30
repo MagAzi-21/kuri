@@ -16,6 +16,7 @@ const {
   updateApplicationStatus,
   removeApplication,
   scoreApplicants,
+  generateEventFormWithAi,
   markApplicationCheckedIn,
   getEventApplicantCount,
   checkEventPriorityMembership,
@@ -2605,6 +2606,8 @@ const adminState = {
   aiCriteria: '',
   aiScoring: false,
   sortByAiScore: false,
+  aiBuilderPrompt: '',
+  aiBuilderLoading: false,
   scannerEventId: 'ALL',
   lastScanResult: null,
   priorityStudio: {
@@ -3345,6 +3348,44 @@ function renderOrganizerStudioEditor(editingEvent, campaignType, selectedPresetC
         </span>
         <button type="button" onclick="discardOrganizerStudioDraft()" class="text-[#D20000] hover:underline font-bold">Discard Draft</button>
       </div>
+
+      <section class="kuri-card border border-[#D20000]/30 rounded-2xl p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="w-1.5 h-1.5 rounded-full bg-[#D20000]"></span>
+              <h3 class="text-xs font-bold uppercase tracking-wider kuri-text-primary">Kuri AI — Event &amp; Form Builder</h3>
+            </div>
+            <p class="text-[11px] kuri-text-secondary mt-1">Describe your event or click a smart preset to auto-fill title, info blocks, form questions, and AI scoring criteria.</p>
+          </div>
+        </div>
+        <div class="flex flex-wrap gap-1.5">
+          <button type="button" onclick="setAiBuilderPreset('workshop')" class="px-2.5 py-1 rounded-full kuri-surface border text-[10px] font-semibold hover:border-[#D20000]/50 transition">Tech Workshop</button>
+          <button type="button" onclick="setAiBuilderPreset('hackathon')" class="px-2.5 py-1 rounded-full kuri-surface border text-[10px] font-semibold hover:border-[#D20000]/50 transition">Hackathon</button>
+          <button type="button" onclick="setAiBuilderPreset('core_team')" class="px-2.5 py-1 rounded-full kuri-surface border text-[10px] font-semibold hover:border-[#D20000]/50 transition">Core Team</button>
+          <button type="button" onclick="setAiBuilderPreset('showcase')" class="px-2.5 py-1 rounded-full kuri-surface border text-[10px] font-semibold hover:border-[#D20000]/50 transition">Creative Showcase</button>
+        </div>
+        <textarea
+          id="aiEventBuilderPrompt"
+          rows="2"
+          maxlength="1200"
+          oninput="adminState.aiBuilderPrompt = this.value"
+          placeholder="e.g. 2-day AI &amp; Cloud workshop in Jimma for 60 students. Ask for skill level, GitHub, tech stack, and CV PDF upload."
+          class="w-full kuri-input border focus:border-[#D20000] rounded-xl px-3 py-2.5 text-base sm:text-xs resize-y"
+        >${escapeHtml(adminState.aiBuilderPrompt || '')}</textarea>
+        <div class="flex items-center justify-end">
+          <button
+            id="aiEventBuilderBtn"
+            type="button"
+            onclick="handleGenerateEventWithAi()"
+            ${adminState.aiBuilderLoading ? 'disabled' : ''}
+            class="min-h-[40px] px-4 rounded-xl bg-[#D20000] hover:bg-[#B91C1C] dark:hover:bg-[#E10600] disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 transition active:scale-[0.98]"
+          >
+            <i data-lucide="${adminState.aiBuilderLoading ? 'loader-2' : 'sliders-horizontal'}" class="w-3.5 h-3.5 ${adminState.aiBuilderLoading ? 'animate-spin' : ''}"></i>
+            <span>${adminState.aiBuilderLoading ? 'Generating Draft...' : 'Generate Draft'}</span>
+          </button>
+        </div>
+      </section>
 
       <section class="kuri-card border rounded-2xl p-4 space-y-4">
         <div>
@@ -4880,6 +4921,101 @@ function setStudioPreset(id, value) {
       cta.value = campaignType === 'recruitment' ? 'Apply for Core Team' : 'Apply Now';
     }
     setKuriSelectValue('evPassMode', campaignType === 'recruitment' ? 'digital_badge' : 'qr_entry');
+  }
+}
+
+function setAiBuilderPreset(presetKey) {
+  const presets = {
+    workshop: 'Hands-on Tech & Cloud Workshop for 60 university students. Ask for current skill level, primary tech stack, laptop availability, and what they want to build.',
+    hackathon: '48-hour AI & Software Hackathon for 100 builders. Ask for track choice, team status, GitHub/project link, main stack, and optional project deck PDF upload.',
+    core_team: 'Core Team recruitment for student tech community leadership. Ask for preferred department, past leadership/event experience, weekly availability, and CV/portfolio PDF upload.',
+    showcase: 'Creative Showcase & Demo Night for 80 designers, founders, and makers. Ask for showcase category, demo link or portfolio, short description, and optional media/deck upload.',
+  };
+  const text = presets[presetKey] || '';
+  adminState.aiBuilderPrompt = text;
+  const input = document.getElementById('aiEventBuilderPrompt');
+  if (input) {
+    input.value = text;
+    input.focus();
+  }
+}
+
+async function handleGenerateEventWithAi() {
+  if (adminState.aiBuilderLoading) return;
+  const promptEl = document.getElementById('aiEventBuilderPrompt');
+  const prompt = String(promptEl?.value ?? adminState.aiBuilderPrompt ?? '').trim();
+  if (!prompt) {
+    showToast('Describe the event or click a smart preset first.', 'adminToast', 'adminToastText');
+    promptEl?.focus();
+    return;
+  }
+  adminState.aiBuilderPrompt = prompt;
+  adminState.aiBuilderLoading = true;
+  const btn = document.getElementById('aiEventBuilderBtn');
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i><span>Generating Draft...</span>';
+    if (window.lucide?.createIcons) window.lucide.createIcons();
+  }
+
+  try {
+    const existingTitle = document.getElementById('evTitle')?.value?.trim() || '';
+    const existingDraft = existingTitle || adminState.customFormQuestions.length || adminState.customSections.length
+      ? {
+          title: existingTitle,
+          overview: document.getElementById('evOverview')?.value?.trim() || '',
+          customSections: adminState.customSections,
+          customFormQuestions: adminState.customFormQuestions,
+        }
+      : null;
+
+    const draft = await generateEventFormWithAi({ prompt, existingDraft });
+
+    const setVal = (id, val) => {
+      const el = document.getElementById(id);
+      if (el && val !== undefined && val !== null) el.value = String(val);
+    };
+    setVal('evTitle', draft.title);
+    setVal('evBadgeText', draft.badgeText);
+    setVal('evCategory', draft.category);
+    setVal('evOverview', draft.overview);
+    setVal('evCtaLabel', draft.ctaLabel);
+    if (draft.passMode) setKuriSelectValue('evPassMode', draft.passMode);
+
+    if (draft.capacity && draft.capacity > 0) {
+      const capToggle = document.getElementById('studioModule_capacity');
+      if (capToggle) {
+        capToggle.checked = true;
+        toggleStudioModule('capacity', true);
+      }
+      setVal('evCapacity', draft.capacity);
+    }
+
+    if (Array.isArray(draft.customSections)) {
+      adminState.customSections = draft.customSections;
+      refreshCustomInfoBlocks();
+    }
+    if (Array.isArray(draft.customFormQuestions)) {
+      adminState.customFormQuestions = draft.customFormQuestions;
+      refreshCustomFormQuestions();
+    }
+    if (draft.aiScoringCriteria) {
+      adminState.aiCriteria = draft.aiScoringCriteria;
+    }
+
+    saveOrganizerStudioDraft(true);
+    hapticNotification('success');
+    showToast('Kuri AI drafted your event, info sections, form questions, and AI scoring criteria.', 'adminToast', 'adminToastText');
+  } catch (error) {
+    hapticNotification('error');
+    showToast(error.message || 'Could not generate event draft.', 'adminToast', 'adminToastText');
+  } finally {
+    adminState.aiBuilderLoading = false;
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = '<i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i><span>Generate Draft</span>';
+      if (window.lucide?.createIcons) window.lucide.createIcons();
+    }
   }
 }
 
@@ -6436,6 +6572,8 @@ Object.assign(window, {
   switchAdminTab,
   toggleStudioModule,
   setStudioPreset,
+  setAiBuilderPreset,
+  handleGenerateEventWithAi,
   handleScheduleDeadlineToggle,
   handleCustomScheduleModeChange,
   handleLocationModeChange,

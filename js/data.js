@@ -757,6 +757,34 @@
     return result;
   }
 
+  async function generateEventFormWithAi({ prompt, existingDraft = null } = {}) {
+    const auth = await window.KuriAdminAuth?.checkAdminAuth?.();
+    const role = String(auth?.role || '').toUpperCase();
+    if (!auth?.authenticated || !['SUPER_ADMIN', 'ORGANIZER'].includes(role)) {
+      throw new Error('Only approved Organizers or Super Admins can use Kuri AI Builder.');
+    }
+    const { data: sessionData, error: sessionError } = await requireSupabase().auth.getSession();
+    throwOnSupabaseError(sessionError);
+    const accessToken = sessionData?.session?.access_token;
+    if (!accessToken) {
+      throw new Error('Sign-in session is missing or expired.');
+    }
+
+    const response = await fetch('/api/generate-event-form', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({ prompt, existingDraft }),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result?.ok || !result?.draft) {
+      throw new Error(result?.error || 'Could not generate event & form draft.');
+    }
+    return result.draft;
+  }
+
   function getEventApplicantCount(eventId) {
     const event = getEvents().find((item) => item.id === eventId);
     const cachedCount = getApplications().filter(
@@ -1210,6 +1238,7 @@
     updateApplicationStatus,
     removeApplication,
     scoreApplicants,
+    generateEventFormWithAi,
     markApplicationCheckedIn,
     getEventApplicantCount,
     checkEventPriorityMembership,

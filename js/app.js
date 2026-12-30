@@ -864,7 +864,7 @@ function renderLandingEvents() {
   const spotlightHtml = nearest ? `
     <div class="relative rounded-2xl kuri-surface border border-[#D20000]/40 p-6 sm:p-8 overflow-hidden shadow-lg">
       <div class="absolute -right-8 -top-8 w-36 h-36 bg-[#D20000]/10 dark:bg-[#C80000]/15 rounded-full blur-2xl pointer-events-none"></div>
-      <div class="grid md:grid-cols-2 gap-6 items-center relative z-10">
+      <div class="flex flex-col gap-6 relative z-10">
         <div class="space-y-3">
           <div class="flex flex-wrap gap-2">
             <span class="inline-flex items-center px-2.5 py-1 rounded-full bg-[#D20000] text-white text-[10px] font-mono font-bold uppercase tracking-wider">Next Opportunity</span>

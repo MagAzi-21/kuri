@@ -4991,6 +4991,28 @@ async function handleGenerateEventWithAi() {
       setVal('evCapacity', draft.capacity);
     }
 
+    if (draft.eventDate || draft.applicationDeadline) {
+      const schedToggle = document.getElementById('studioModule_schedule');
+      if (schedToggle) {
+        schedToggle.checked = true;
+        toggleStudioModule('schedule', true);
+      }
+      const customSched = document.getElementById('evCustomScheduleMode');
+      if (customSched) {
+        customSched.checked = false;
+        handleCustomScheduleModeChange(false);
+      }
+      if (draft.eventDate) setVal('evDateTime', draft.eventDate);
+      if (draft.applicationDeadline) {
+        const dlToggle = document.getElementById('evIncludeDeadline');
+        if (dlToggle) {
+          dlToggle.checked = true;
+          handleScheduleDeadlineToggle(true);
+        }
+        setVal('evDeadline', draft.applicationDeadline);
+      }
+    }
+
     if (Array.isArray(draft.customSections)) {
       adminState.customSections = draft.customSections;
       refreshCustomInfoBlocks();

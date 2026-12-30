@@ -102,9 +102,11 @@ module.exports = async function handler(req, res) {
       return respond(res, 403, { error: "An approved Organizer or Super Admin account is required." });
     }
 
+    const nowEat = new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString().slice(0, 16);
     const promptLines = [
       "You are Kuri AI, an intelligent Event & Application Form Builder for Kuri Creatives & Events.",
-      "Based on the organizer's prompt, generate a complete, ready-to-review event draft, custom info sections, application form questions, and an AI scoring criteria rubric.",
+      `Current local date/time in EAT (UTC+3): ${nowEat}.`,
+      "Based on the organizer's prompt, generate a complete, ready-to-review event draft, schedule/deadline (if mentioned), custom info sections, application form questions, and an AI scoring criteria rubric.",
       "Rules:",
       "- title: crisp, clear event or opportunity title (max 100 chars).",
       "- badgeText: short label like 'Event', 'Workshop', 'Hackathon', 'Core Team', or 'Showcase'.",
@@ -113,6 +115,8 @@ module.exports = async function handler(req, res) {
       "- ctaLabel: short action button label like 'Register Now', 'Apply Now', or 'Submit Pitch'.",
       "- passMode: 'qr_entry' for in-person events/workshops/hackathons, 'digital_badge' for core team/cohort/membership, 'status_only' for simple approvals.",
       "- capacity: positive integer if mentioned or sensible (e.g. 60, 100), or 0 if unlimited/unspecified.",
+      "- eventDate: if the prompt mentions an event/meeting date or time, return 'YYYY-MM-DDTHH:mm' in EAT (UTC+3); otherwise return ''.",
+      "- applicationDeadline: if the prompt mentions a submission deadline (e.g. 'today at 1:15 PM EAT', 'in 2 hours', 'Friday 5 PM'), return 'YYYY-MM-DDTHH:mm' in EAT (UTC+3) using the current EAT date/time above; otherwise return ''.",
       "- customSections: 2 to 3 helpful info sections (e.g. 'Who Should Apply', 'What You Will Gain', 'Requirements'). Use format 'bullets' (one bullet per line in content, no leading bullet symbols) or 'paragraph'.",
       "- customFormQuestions: 4 to 7 tailored questions. Do NOT duplicate basic profile fields (Full Name, Telegram Handle, Phone, Organization, GitHub, and Short Pitch are already built into the form unless extra detail is needed). Choose smart field types from: 'short_text', 'long_text', 'select', 'multi_select', 'number', 'url', 'file_upload'. Include 3-6 options whenever type is 'select' or 'multi_select'. Use 'file_upload' if CV/resume/portfolio/deck upload makes sense.",
       "- aiScoringCriteria: concise rubric (max 450 chars) explaining what makes an applicant STRONG (80-100), GOOD (55-79), or WEAK (0-54) for this specific form.",
@@ -160,6 +164,8 @@ module.exports = async function handler(req, res) {
                     ctaLabel: { type: "STRING" },
                     passMode: { type: "STRING", enum: ["qr_entry", "digital_badge", "status_only"] },
                     capacity: { type: "INTEGER" },
+                    eventDate: { type: "STRING" },
+                    applicationDeadline: { type: "STRING" },
                     customSections: {
                       type: "ARRAY",
                       items: {
@@ -262,6 +268,10 @@ module.exports = async function handler(req, res) {
       })
       .filter((q) => q.label);
 
+    const normalizeLocalDt = (val) => {
+      const s = String(val || "").trim();
+      return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(s) ? s : null;
+    };
     const capacityNum = Number(rawDraft.capacity);
     const draft = {
       title: String(rawDraft.title || "").trim().slice(0, 160),
@@ -271,6 +281,8 @@ module.exports = async function handler(req, res) {
       ctaLabel: String(rawDraft.ctaLabel || "Apply Now").trim().slice(0, 40),
       passMode: ALLOWED_PASS_MODES.has(rawDraft.passMode) ? rawDraft.passMode : "qr_entry",
       capacity: Number.isFinite(capacityNum) && capacityNum > 0 ? Math.round(capacityNum) : null,
+      eventDate: normalizeLocalDt(rawDraft.eventDate),
+      applicationDeadline: normalizeLocalDt(rawDraft.applicationDeadline),
       customSections,
       customFormQuestions,
       aiScoringCriteria: String(rawDraft.aiScoringCriteria || "").trim().slice(0, 600),

@@ -866,22 +866,22 @@ function renderLandingEvents() {
     && ['event_datetime', 'both', undefined].includes(nearest.scheduleMode)
   );
   const spotlightHtml = nearest ? `
-    <div class="relative rounded-2xl kuri-surface border border-[#D20000]/40 p-6 sm:p-8 overflow-hidden shadow-lg">
+    <div class="relative rounded-2xl kuri-surface border border-[#D20000]/40 p-5 flex min-w-0 w-full flex-col justify-between space-y-4 overflow-hidden shadow-lg">
       <div class="absolute -right-8 -top-8 w-36 h-36 bg-[#D20000]/10 dark:bg-[#C80000]/15 rounded-full blur-2xl pointer-events-none"></div>
-      <div class="flex flex-col gap-6 relative z-10">
-        <div class="space-y-3">
+      <div class="flex flex-col justify-between gap-4 flex-1 relative z-10">
+        <div class="space-y-3 min-w-0">
           <div class="flex flex-wrap gap-2">
-            <span class="inline-flex items-center px-2.5 py-1 rounded-full bg-[#D20000] text-white text-[10px] font-mono font-bold uppercase tracking-wider">Next Opportunity</span>
-            ${nearestModules.badge && getEventBadgeText(nearest) ? `<span class="inline-flex items-center px-2.5 py-1 rounded-full kuri-card border text-[10px] font-mono font-bold uppercase tracking-wider kuri-text-secondary">${escapeHtml(getEventBadgeText(nearest))}</span>` : ''}
-            ${nearestModules.category && nearest.category ? `<span class="inline-flex items-center px-2.5 py-1 rounded-full kuri-card border text-[10px] font-mono font-bold uppercase tracking-wider kuri-text-secondary">${escapeHtml(nearest.category)}</span>` : ''}
+            <span class="inline-flex items-center px-2.5 py-0.5 rounded-md bg-[#D20000] text-white text-[10px] font-mono font-bold uppercase tracking-wider">Next Opportunity</span>
+            ${nearestModules.badge && getEventBadgeText(nearest) ? `<span class="inline-flex items-center px-2 py-0.5 rounded-md kuri-card border text-[9px] font-mono font-bold uppercase tracking-wider kuri-text-secondary">${escapeHtml(getEventBadgeText(nearest))}</span>` : ''}
+            ${nearestModules.category && nearest.category ? `<span class="inline-flex items-center px-2 py-0.5 rounded-md kuri-card border text-[9px] font-mono font-bold uppercase tracking-wider kuri-text-secondary">${escapeHtml(nearest.category)}</span>` : ''}
           </div>
-          ${nearestModules.poster && (nearest.posterUrl || nearest.bannerUrl) ? `<img src="${escapeHtml(nearest.posterUrl || nearest.bannerUrl)}" alt="${escapeHtml(nearest.title)} poster" loading="lazy" class="w-full max-h-[420px] rounded-xl object-contain border border-zinc-200 dark:border-zinc-800" />` : ''}
-          <h3 class="text-xl sm:text-2xl font-extrabold tracking-tight kuri-text-primary">${escapeHtml(nearest.title)}</h3>
-          <div class="text-xs sm:text-sm kuri-text-secondary leading-relaxed min-w-0">${renderEventOverview(nearest.overview)}${renderEventCustomSections(nearest)}</div>
-          ${renderEventMetadata(nearest, 'text-xs sm:text-sm kuri-text-secondary')}
+          <h3 class="min-w-0 break-words text-base font-extrabold tracking-tight kuri-text-primary leading-snug">${escapeHtml(nearest.title)}</h3>
+          ${nearestModules.poster && (nearest.posterUrl || nearest.bannerUrl) ? `<img src="${escapeHtml(nearest.posterUrl || nearest.bannerUrl)}" alt="${escapeHtml(nearest.title)} poster" loading="lazy" class="w-full h-auto rounded-xl object-contain border border-zinc-200 dark:border-zinc-800" />` : ''}
+          <div class="text-xs kuri-text-secondary leading-relaxed min-w-0">${renderEventOverview(nearest.overview)}${renderEventCustomSections(nearest)}</div>
+          ${renderEventMetadata(nearest, 'text-xs kuri-text-secondary')}
         </div>
 
-        <div class="kuri-card border rounded-xl p-4 space-y-4">
+        <div class="kuri-card border rounded-xl p-3.5 space-y-3">
           ${nearestHasCountdown ? `
           <div class="flex items-center justify-between text-[10px] font-mono kuri-text-secondary uppercase tracking-wider">
             <span>Starts In</span>
@@ -889,19 +889,19 @@ function renderLandingEvents() {
           </div>
           <div class="grid grid-cols-4 gap-2 text-center font-mono">
             <div class="kuri-surface border rounded-lg py-2">
-              <div id="land-cd-days" class="text-lg font-bold kuri-text-primary">00</div>
+              <div id="land-cd-days" class="text-base font-bold kuri-text-primary">00</div>
               <div class="text-[9px] text-zinc-500">DAYS</div>
             </div>
             <div class="kuri-surface border rounded-lg py-2">
-              <div id="land-cd-hours" class="text-lg font-bold kuri-text-primary">00</div>
+              <div id="land-cd-hours" class="text-base font-bold kuri-text-primary">00</div>
               <div class="text-[9px] text-zinc-500">HRS</div>
             </div>
             <div class="kuri-surface border rounded-lg py-2">
-              <div id="land-cd-mins" class="text-lg font-bold kuri-text-primary">00</div>
+              <div id="land-cd-mins" class="text-base font-bold kuri-text-primary">00</div>
               <div class="text-[9px] text-zinc-500">MIN</div>
             </div>
             <div class="kuri-surface border rounded-lg py-2">
-              <div id="land-cd-secs" class="text-lg font-bold text-[#D20000] dark:text-[#E10600]">00</div>
+              <div id="land-cd-secs" class="text-base font-bold text-[#D20000] dark:text-[#E10600]">00</div>
               <div class="text-[9px] text-zinc-500">SEC</div>
             </div>
           </div>
@@ -911,7 +911,7 @@ function renderLandingEvents() {
             <span class="font-mono font-bold kuri-text-primary">${nearestCap ? `${nearestCount}/${nearestCap} seats` : `${nearestCount} registered`}</span>
           </div>
           `}
-          <a href="app.html?startapp=event_${encodeURIComponent(nearest.id)}" class="w-full py-3 rounded-xl bg-[#D20000] hover:bg-[#B91C1C] dark:hover:bg-[#E10600] text-white text-xs font-bold flex items-center justify-center gap-2 transition shadow-md shadow-red-950/30">
+          <a href="app.html?startapp=event_${encodeURIComponent(nearest.id)}" class="w-full py-2.5 rounded-xl bg-[#D20000] hover:bg-[#B91C1C] dark:hover:bg-[#E10600] text-white text-xs font-bold flex items-center justify-center gap-2 transition shadow-md shadow-red-950/30">
             <span>${escapeHtml(nearest.ctaLabel || 'View details')}</span>
             <i data-lucide="arrow-right" class="w-4 h-4"></i>
           </a>
@@ -922,10 +922,9 @@ function renderLandingEvents() {
 
   const gridOpenEvents = nearest ? openEvents.slice(1) : openEvents;
   root.innerHTML = `
-    ${spotlightHtml}
-
-    ${gridOpenEvents.length ? `
+    ${(spotlightHtml || gridOpenEvents.length) ? `
     <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 min-w-0">
+      ${spotlightHtml}
       ${gridOpenEvents
         .map((ev) => {
           const count = getEventApplicantCount(ev.id);
